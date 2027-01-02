@@ -676,7 +676,9 @@
     status: 'all',
     search: '',
     sort: 'latest',
-    yearFilter: { mode: 'all', start: 2020, end: 2026 },
+    sortDir: 'desc',
+    yearFilter: { mode: 'all', start: 2020, end: 2026, customText: '' },
+    scoreFilter: { mode: 'all', value: 80 },
     sentiment: 'all',
     extraFilters: { ost: false, filmAdapt: false, perk: false, serialDone: false, owned: false, seasonDone: false, noPoster: false },
     flippedIds: new Set(),
@@ -1038,16 +1040,27 @@
       if (r.status === 'wish') return false;
       if (state.category !== 'all' && r.category !== state.category) return false;
       if (!ignoreStatus && state.status !== 'all' && r.status !== state.status) return false;
-      const yf = state.yearFilter || { mode: 'all', start: 2020, end: 2026 };
+      const yf = state.yearFilter || { mode: 'all', start: 2020, end: 2026, customText: '' };
       if (yf.mode !== 'all') {
         const recY = Number(String(r.date || '').slice(0, 4)) || 0;
         if (yf.mode === 'single') {
           if (recY !== Number(yf.start)) return false;
+        } else if (yf.mode === 'custom') {
+          const parsed = parseCustomYearInput(yf.customText);
+          if (parsed) {
+            if (recY < parsed.lo || recY > parsed.hi) return false;
+          }
         } else {
           const lo = Math.min(Number(yf.start), Number(yf.end));
           const hi = Math.max(Number(yf.start), Number(yf.end));
           if (recY < lo || recY > hi) return false;
         }
+      }
+      const sf = state.scoreFilter || { mode: 'all', value: 80 };
+      if (sf.mode === 'gte' || sf.mode === 'lte') {
+        const sc = calcScore(r);
+        if (sf.mode === 'gte' && sc < Number(sf.value)) return false;
+        if (sf.mode === 'lte' && sc > Number(sf.value)) return false;
       }
       if (state.sentiment !== 'all' && r.sentiment !== state.sentiment) return false;
       if (state.extraFilters.ost && !(['movie', 'drama', 'anime'].includes(r.category) && r.ost)) return false;
@@ -1064,26 +1077,44 @@
       return true;
     });
 
+    const dirSign = state.sortDir === 'asc' ? 1 : -1;
     list.sort((a, b) => {
-      if (state.sort === 'score') return calcScore(b) - calcScore(a);
-      if (state.sort === 'myRating') return (b.myRating || 0) - (a.myRating || 0);
-      if (state.sort === 'title') return (a.title || '').localeCompare(b.title || '', 'ko');
-      return (b.date || '').localeCompare(a.date || '');
+      if (state.sort === 'score') {
+        return (calcScore(a) - calcScore(b)) * dirSign;
+      }
+      if (state.sort === 'title') {
+        return (a.title || '').localeCompare(b.title || '', 'ko') * dirSign;
+      }
+      return (a.date || '').localeCompare(b.date || '') * dirSign;
     });
     return list;
   }
 
+  function parseCustomYearInput(raw) {
+    const nums = String(raw || '').match(/\d{4}/g);
+    if (!nums || !nums.length) return null;
+    const a = Number(nums[0]);
+    const b = nums.length > 1 ? Number(nums[1]) : a;
+    if (!a || !b) return null;
+    return { lo: Math.min(a, b), hi: Math.max(a, b) };
+  }
+
   function syncSortUI() {
-    const sortLabels = { latest: '정렬', score: '점수순', myRating: '평점순', title: '제목순' };
+    const sortNames = { latest: '최신순', score: '점수순', title: '제목순' };
+    const arrow = state.sortDir === 'asc' ? '↑' : '↓';
+    const isDefault = state.sort === 'latest' && state.sortDir === 'desc';
     const sortBtn = document.getElementById('openSortBtn');
     const sortLbl = document.getElementById('openSortLabel');
-    if (sortBtn) sortBtn.classList.toggle('has-sort', state.sort !== 'latest');
-    if (sortLbl) sortLbl.textContent = sortLabels[state.sort] || '정렬';
+    if (sortBtn) sortBtn.classList.toggle('has-sort', !isDefault);
+    if (sortLbl) sortLbl.textContent = isDefault ? '정렬' : `${sortNames[state.sort] || '정렬'} ${arrow}`;
+    document.querySelectorAll('#sortPopover [data-sort-dir]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.sortDir === state.sortDir);
+    });
     document.querySelectorAll('#sortPopover [data-sort-opt]').forEach(btn => {
       const isAct = btn.dataset.sortOpt === state.sort;
       btn.classList.toggle('active', isAct);
       const chk = btn.querySelector('.sort-check');
-      if (chk) chk.textContent = isAct ? '✓' : '';
+      if (chk) chk.textContent = isAct ? `✓ ${arrow}` : '';
     });
   }
 
@@ -1108,7 +1139,8 @@
 
     syncSortUI();
     const yf = state.yearFilter || { mode: 'all' };
-    const hasFlt = yf.mode !== 'all' || state.sentiment !== 'all' ||
+    const sf = state.scoreFilter || { mode: 'all' };
+    const hasFlt = yf.mode !== 'all' || sf.mode !== 'all' || state.sentiment !== 'all' ||
       state.extraFilters.ost || state.extraFilters.filmAdapt || state.extraFilters.perk || state.extraFilters.serialDone || state.extraFilters.owned || state.extraFilters.seasonDone || state.extraFilters.noPoster;
     document.getElementById('openFilterBtn').classList.toggle('has-filter', hasFlt);
 
@@ -4204,11 +4236,13 @@ ${JSON.stringify(summaryRecords)}`;
   /* ===== FILTER MODAL (Q-7) ===== */
   function openFilterModal() {
     const { minY, maxY } = getRecordYearBounds();
-    const curYf = state.yearFilter || { mode: 'all', start: minY, end: maxY };
+    const curYf = state.yearFilter || { mode: 'all', start: minY, end: maxY, customText: '' };
     const start = Math.min(maxY, Math.max(minY, Number(curYf.start) || minY));
     const end = Math.min(maxY, Math.max(start, Number(curYf.end) || maxY));
+    const curSf = state.scoreFilter || { mode: 'all', value: 80 };
     state.tempFilter = {
-      year: { mode: curYf.mode || 'all', start, end, minY, maxY },
+      year: { mode: curYf.mode || 'all', start, end, minY, maxY, customText: curYf.customText || '' },
+      score: { mode: curSf.mode || 'all', value: Math.min(100, Math.max(0, Number(curSf.value) || 80)) },
       sentiment: state.sentiment,
       extra: { ...state.extraFilters }
     };
@@ -4216,49 +4250,106 @@ ${JSON.stringify(summaryRecords)}`;
     openModal('filterModal');
   }
 
+  let yearGaugeRaf = 0;
   function updateYearGaugeVisuals() {
-    const tf = state.tempFilter;
-    if (!tf) return;
-    const y = tf.year;
-    const span = Math.max(1, y.maxY - y.minY);
-    const valEl = document.getElementById('fltYearValText');
-    const fillEl = document.getElementById('fltYearFill');
-    const wrapEl = document.getElementById('fltYearRangeWrap');
-    if (wrapEl) wrapEl.classList.toggle('dimmed', y.mode === 'all');
+    cancelAnimationFrame(yearGaugeRaf);
+    yearGaugeRaf = requestAnimationFrame(() => {
+      const tf = state.tempFilter;
+      if (!tf) return;
+      const y = tf.year;
+      const span = Math.max(1, y.maxY - y.minY);
+      const valEl = document.getElementById('fltYearValText');
+      const fillEl = document.getElementById('fltYearFill');
+      const wrapEl = document.getElementById('fltYearRangeWrap');
+      const sInp = document.getElementById('fltYearStartRange');
+      const eInp = document.getElementById('fltYearEndRange');
+      if (wrapEl) wrapEl.classList.toggle('dimmed', y.mode === 'all');
 
-    if (y.mode === 'all') {
+      if (y.mode === 'all') {
+        if (valEl) {
+          valEl.textContent = `전체기간 (${y.minY}~${y.maxY}년)`;
+          valEl.classList.add('is-all');
+        }
+        if (fillEl) {
+          fillEl.style.left = '0%';
+          fillEl.style.width = '100%';
+        }
+      } else if (y.mode === 'single') {
+        const pct = ((y.start - y.minY) / span) * 100;
+        if (valEl) {
+          valEl.textContent = `${y.start}년`;
+          valEl.classList.remove('is-all');
+        }
+        if (fillEl) {
+          fillEl.style.left = '0%';
+          fillEl.style.width = `${pct}%`;
+        }
+      } else if (y.mode === 'custom') {
+        const parsed = parseCustomYearInput(y.customText);
+        if (valEl) {
+          valEl.textContent = parsed
+            ? (parsed.lo === parsed.hi ? `${parsed.lo}년` : `${parsed.lo}~${parsed.hi}년`)
+            : '연도를 직접 입력하세요';
+          valEl.classList.toggle('is-all', !parsed);
+        }
+      } else {
+        const lo = Math.min(y.start, y.end);
+        const hi = Math.max(y.start, y.end);
+        const leftPct = ((lo - y.minY) / span) * 100;
+        const widthPct = ((hi - lo) / span) * 100;
+        if (valEl) {
+          valEl.textContent = lo === hi ? `${lo}년` : `${lo}~${hi}년`;
+          valEl.classList.remove('is-all');
+        }
+        if (fillEl) {
+          fillEl.style.left = `${leftPct}%`;
+          fillEl.style.width = `${widthPct}%`;
+        }
+        if (sInp && eInp) {
+          sInp.style.zIndex = lo >= y.maxY - 1 ? '4' : '2';
+          eInp.style.zIndex = '3';
+        }
+      }
+    });
+  }
+
+  let scoreGaugeRaf = 0;
+  function updateScoreGaugeVisuals() {
+    cancelAnimationFrame(scoreGaugeRaf);
+    scoreGaugeRaf = requestAnimationFrame(() => {
+      const tf = state.tempFilter;
+      if (!tf) return;
+      const s = tf.score;
+      const valEl = document.getElementById('fltScoreValText');
+      const fillEl = document.getElementById('fltScoreFill');
+      const wrapEl = document.getElementById('fltScoreRangeWrap');
+      const pct = Math.min(100, Math.max(0, Number(s.value) || 0));
+      if (wrapEl) wrapEl.classList.toggle('dimmed', s.mode === 'all');
       if (valEl) {
-        valEl.textContent = `전체기간 (${y.minY}~${y.maxY}년)`;
-        valEl.classList.add('is-all');
+        if (s.mode === 'gte') {
+          valEl.textContent = `${pct}점 이상`;
+          valEl.classList.remove('is-all');
+        } else if (s.mode === 'lte') {
+          valEl.textContent = `${pct}점 이하`;
+          valEl.classList.remove('is-all');
+        } else {
+          valEl.textContent = `전체 점수 (${pct}점)`;
+          valEl.classList.add('is-all');
+        }
       }
       if (fillEl) {
-        fillEl.style.left = '0%';
-        fillEl.style.width = '100%';
+        if (s.mode === 'lte') {
+          fillEl.style.left = '0%';
+          fillEl.style.width = `${pct}%`;
+        } else if (s.mode === 'gte') {
+          fillEl.style.left = `${pct}%`;
+          fillEl.style.width = `${100 - pct}%`;
+        } else {
+          fillEl.style.left = '0%';
+          fillEl.style.width = `${pct}%`;
+        }
       }
-    } else if (y.mode === 'single') {
-      const pct = ((y.start - y.minY) / span) * 100;
-      if (valEl) {
-        valEl.textContent = `${y.start}년`;
-        valEl.classList.remove('is-all');
-      }
-      if (fillEl) {
-        fillEl.style.left = '0%';
-        fillEl.style.width = `${pct}%`;
-      }
-    } else {
-      const lo = Math.min(y.start, y.end);
-      const hi = Math.max(y.start, y.end);
-      const leftPct = ((lo - y.minY) / span) * 100;
-      const widthPct = ((hi - lo) / span) * 100;
-      if (valEl) {
-        valEl.textContent = lo === hi ? `${lo}년` : `${lo}~${hi}년`;
-        valEl.classList.remove('is-all');
-      }
-      if (fillEl) {
-        fillEl.style.left = `${leftPct}%`;
-        fillEl.style.width = `${widthPct}%`;
-      }
-    }
+    });
   }
 
   function renderFilterModal() {
@@ -4266,6 +4357,7 @@ ${JSON.stringify(summaryRecords)}`;
     const y = tf.year;
     const isSingle = y.mode === 'single';
     const isAll = y.mode === 'all';
+    const isCustom = y.mode === 'custom';
 
     document.getElementById('fltYearGauge').innerHTML = `
       <div class="year-gauge-top">
@@ -4273,23 +4365,53 @@ ${JSON.stringify(summaryRecords)}`;
         <div class="year-mode-pills">
           <button type="button" class="year-mode-btn ${isAll ? 'active' : ''}" data-year-mode="all">✓ 전체기간</button>
           <button type="button" class="year-mode-btn ${isSingle ? 'active' : ''}" data-year-mode="single">${isSingle ? '● 단일연도' : '○ 단일연도'}</button>
+          <button type="button" class="year-mode-btn ${isCustom ? 'active' : ''}" data-year-mode="custom">✎ 직접입력</button>
         </div>
       </div>
-      <div id="fltYearRangeWrap" class="dual-range-wrap ${isAll ? 'dimmed' : ''}">
-        <div class="dual-range-track"></div>
-        <div id="fltYearFill" class="dual-range-fill"></div>
-        <input type="range" id="fltYearStartRange" class="dual-range-input" min="${y.minY}" max="${y.maxY}" step="1" value="${y.start}" />
-        ${isSingle ? '' : `<input type="range" id="fltYearEndRange" class="dual-range-input" min="${y.minY}" max="${y.maxY}" step="1" value="${y.end}" />`}
-      </div>
-      <div class="year-gauge-ticks">
-        <span>${y.minY}년</span>
-        <span>${y.maxY}년</span>
-      </div>
+      ${isCustom ? `
+        <div class="year-custom-input-wrap">
+          <input type="text" id="fltYearCustomInput" class="year-custom-input" inputmode="numeric" placeholder="예: 2024 또는 2015~2022" value="${escapeHtml(y.customText || '')}" />
+          <div class="year-custom-hint">연도 1개(2024) 또는 범위(2015~2022)를 입력해 주세요.</div>
+        </div>
+      ` : `
+        <div id="fltYearRangeWrap" class="dual-range-wrap ${isAll ? 'dimmed' : ''}">
+          <div class="dual-range-track"></div>
+          <div id="fltYearFill" class="dual-range-fill"></div>
+          <input type="range" id="fltYearStartRange" class="dual-range-input ${isSingle ? 'single-dot-input' : ''}" min="${y.minY}" max="${y.maxY}" step="1" value="${y.start}" />
+          ${isSingle ? '' : `<input type="range" id="fltYearEndRange" class="dual-range-input" min="${y.minY}" max="${y.maxY}" step="1" value="${y.end}" />`}
+        </div>
+        <div class="year-gauge-ticks">
+          <span>${y.minY}년</span>
+          <span>${y.maxY}년</span>
+        </div>
+      `}
     `;
     updateYearGaugeVisuals();
 
-    document.getElementById('fltSentPills').innerHTML = SENTIMENTS.map(s =>
-      `<button type="button" class="choice-pill ${tf.sentiment === s.id ? 'active' : ''}" data-flt-sent="${s.id}">${s.label}</button>`
+    const s = tf.score;
+    document.getElementById('fltScoreGauge').innerHTML = `
+      <div class="year-gauge-top">
+        <span id="fltScoreValText" class="year-gauge-val ${s.mode === 'all' ? 'is-all' : ''}"></span>
+        <div class="year-mode-pills">
+          <button type="button" class="year-mode-btn ${s.mode === 'gte' ? 'active' : ''}" data-score-mode="gte">이상</button>
+          <button type="button" class="year-mode-btn ${s.mode === 'lte' ? 'active' : ''}" data-score-mode="lte">이하</button>
+        </div>
+      </div>
+      <div id="fltScoreRangeWrap" class="dual-range-wrap ${s.mode === 'all' ? 'dimmed' : ''}">
+        <div class="dual-range-track"></div>
+        <div id="fltScoreFill" class="dual-range-fill"></div>
+        <input type="range" id="fltScoreRange" class="dual-range-input single-dot-input" min="0" max="100" step="1" value="${s.value}" />
+      </div>
+      <div class="year-gauge-ticks">
+        <span>0점</span>
+        <span>50점</span>
+        <span>100점</span>
+      </div>
+    `;
+    updateScoreGaugeVisuals();
+
+    document.getElementById('fltSentPills').innerHTML = SENTIMENTS.map(sItem =>
+      `<button type="button" class="choice-pill ${tf.sentiment === sItem.id ? 'active' : ''}" data-flt-sent="${sItem.id}">${sItem.label}</button>`
     ).join('');
 
     const cat = state.category;
@@ -5792,9 +5914,23 @@ ${JSON.stringify(summaryRecords)}`;
       e.currentTarget.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
     });
     document.getElementById('sortPopover').addEventListener('click', e => {
+      const dirBtn = e.target.closest('[data-sort-dir]');
+      if (dirBtn) {
+        state.sortDir = dirBtn.dataset.sortDir === 'asc' ? 'asc' : 'desc';
+        document.getElementById('sortPopover').classList.add('hidden');
+        document.getElementById('openSortBtn').setAttribute('aria-expanded', 'false');
+        renderHome();
+        return;
+      }
       const opt = e.target.closest('[data-sort-opt]');
       if (!opt) return;
-      state.sort = opt.dataset.sortOpt;
+      const picked = opt.dataset.sortOpt;
+      if (state.sort === picked) {
+        state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        state.sort = picked;
+        state.sortDir = picked === 'title' ? 'asc' : 'desc';
+      }
       document.getElementById('sortPopover').classList.add('hidden');
       document.getElementById('openSortBtn').setAttribute('aria-expanded', 'false');
       renderHome();
@@ -6043,12 +6179,27 @@ ${JSON.stringify(summaryRecords)}`;
       if (ym) {
         const targetMode = ym.dataset.yearMode;
         const y = state.tempFilter.year;
-        if (targetMode === 'all') {
-          y.mode = 'all';
-        } else if (targetMode === 'single') {
-          y.mode = (y.mode === 'single') ? 'range' : 'single';
-          if (y.mode === 'single') y.end = y.start;
+        if (y.mode === targetMode) {
+          y.mode = 'range';
+          y.start = y.minY;
+          y.end = y.maxY;
+        } else {
+          y.mode = targetMode;
+          if (targetMode === 'single') {
+            y.end = y.start;
+          }
         }
+        renderFilterModal();
+        if (y.mode === 'custom') {
+          setTimeout(() => document.getElementById('fltYearCustomInput')?.focus(), 30);
+        }
+        return;
+      }
+      const sm = e.target.closest('[data-score-mode]');
+      if (sm) {
+        const targetMode = sm.dataset.scoreMode;
+        const s = state.tempFilter.score;
+        s.mode = (s.mode === targetMode) ? 'all' : targetMode;
         renderFilterModal();
         return;
       }
@@ -6066,12 +6217,58 @@ ${JSON.stringify(summaryRecords)}`;
         renderFilterModal();
       }
     });
+    document.getElementById('filterModal').addEventListener('pointerdown', e => {
+      const wrap = e.target.closest('#fltYearRangeWrap');
+      if (!wrap || !state.tempFilter) return;
+      const y = state.tempFilter.year;
+      if (y.mode === 'single' || y.mode === 'custom') return;
+      const sInp = document.getElementById('fltYearStartRange');
+      const eInp = document.getElementById('fltYearEndRange');
+      if (!sInp || !eInp) return;
+      const rect = wrap.getBoundingClientRect();
+      if (!rect.width) return;
+      const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const targetYear = Math.round(y.minY + ratio * (y.maxY - y.minY));
+      const distStart = Math.abs(targetYear - y.start);
+      const distEnd = Math.abs(targetYear - y.end);
+      if (distStart <= distEnd) {
+        sInp.style.zIndex = '5';
+        eInp.style.zIndex = '3';
+      } else {
+        eInp.style.zIndex = '5';
+        sInp.style.zIndex = '3';
+      }
+    }, { passive: true });
     document.getElementById('filterModal').addEventListener('input', e => {
+      const customInp = e.target.closest('#fltYearCustomInput');
+      if (customInp) {
+        state.tempFilter.year.customText = customInp.value;
+        updateYearGaugeVisuals();
+        return;
+      }
+      const scoreInp = e.target.closest('#fltScoreRange');
+      if (scoreInp) {
+        const s = state.tempFilter.score;
+        s.value = Number(scoreInp.value);
+        if (s.mode === 'all') {
+          s.mode = 'gte';
+          document.querySelectorAll('#fltScoreGauge [data-score-mode]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.scoreMode === 'gte');
+          });
+        }
+        updateScoreGaugeVisuals();
+        return;
+      }
       const startInp = e.target.closest('#fltYearStartRange');
       const endInp = e.target.closest('#fltYearEndRange');
       if (!startInp && !endInp) return;
       const y = state.tempFilter.year;
-      if (y.mode === 'all') y.mode = 'range';
+      if (y.mode === 'all') {
+        y.mode = 'range';
+        document.querySelectorAll('#fltYearGauge [data-year-mode]').forEach(btn => {
+          btn.classList.remove('active');
+        });
+      }
       if (startInp) {
         const val = Number(startInp.value);
         if (y.mode === 'single') {
@@ -6079,19 +6276,20 @@ ${JSON.stringify(summaryRecords)}`;
           y.end = val;
         } else {
           y.start = Math.min(val, y.end);
-          startInp.value = String(y.start);
+          if (val > y.end) startInp.value = String(y.start);
         }
       } else if (endInp) {
         const val = Number(endInp.value);
         y.end = Math.max(val, y.start);
-        endInp.value = String(y.end);
+        if (val < y.start) endInp.value = String(y.end);
       }
       updateYearGaugeVisuals();
     });
     document.getElementById('resetFilterBtn').addEventListener('click', () => {
       const { minY, maxY } = getRecordYearBounds();
       state.tempFilter = {
-        year: { mode: 'all', start: minY, end: maxY, minY, maxY },
+        year: { mode: 'all', start: minY, end: maxY, minY, maxY, customText: '' },
+        score: { mode: 'all', value: 80 },
         sentiment: 'all',
         extra: { ost: false, filmAdapt: false, perk: false, serialDone: false, owned: false, seasonDone: false, noPoster: false }
       };
@@ -6099,7 +6297,13 @@ ${JSON.stringify(summaryRecords)}`;
     });
     document.getElementById('applyFilterBtn').addEventListener('click', () => {
       const y = state.tempFilter.year;
-      state.yearFilter = { mode: y.mode, start: y.start, end: y.end };
+      if (y.mode === 'custom' && !parseCustomYearInput(y.customText)) {
+        showToast('직접입력 칸에 연도(예: 2024 또는 2015~2022)를 입력해 주세요.');
+        return;
+      }
+      state.yearFilter = { mode: y.mode, start: y.start, end: y.end, customText: y.customText || '' };
+      const s = state.tempFilter.score;
+      state.scoreFilter = { mode: s.mode, value: s.value };
       state.sentiment = state.tempFilter.sentiment;
       state.extraFilters = { ...state.tempFilter.extra };
       sanitizeCategoryExtraFilters(state.category);
@@ -6536,4 +6740,4 @@ ${JSON.stringify(summaryRecords)}`;
   if (document.readyState !== 'loading') bootApp();
 })();
 // cache-sync v8
-// build-v53
+// build-v54
