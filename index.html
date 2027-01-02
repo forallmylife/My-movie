@@ -146,6 +146,183 @@
     body.device-desktop .fab-tooltip {
       right: calc(max(22px, calc(50vw - 520px + 22px)) + 70px);
     }
+    /* Q-7: 정렬 버튼 & 드롭다운 팝오버 */
+    .search-row {
+      position: relative;
+    }
+    .sort-btn {
+      height: 40px;
+      padding: 0 11px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 12.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .sort-btn.has-sort {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .sort-popover {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      min-width: 146px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 35;
+    }
+    .sort-popover.hidden {
+      display: none !important;
+    }
+    .sort-opt-btn {
+      width: 100%;
+      text-align: left;
+      padding: 8px 11px;
+      border-radius: 9px;
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      font-size: 12.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .sort-opt-btn:hover {
+      background: var(--bg-soft);
+    }
+    .sort-opt-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 800;
+    }
+    /* Q-7: 연도 게이지 바 (범위 / 단일연도) */
+    .year-gauge-box {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .year-gauge-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .year-gauge-val {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    .year-gauge-val.is-all {
+      color: var(--text-sub);
+    }
+    .year-mode-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .year-mode-btn {
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-sub);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .year-mode-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+    .dual-range-wrap {
+      position: relative;
+      height: 28px;
+      display: flex;
+      align-items: center;
+    }
+    .dual-range-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--border);
+    }
+    .dual-range-fill {
+      position: absolute;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+    .dual-range-wrap.dimmed .dual-range-fill {
+      opacity: 0.35;
+    }
+    .dual-range-input {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      margin: 0;
+      background: transparent;
+      -webkit-appearance: none;
+      appearance: none;
+      pointer-events: none;
+      height: 28px;
+    }
+    .dual-range-input::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 2.5px solid var(--accent);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+      cursor: pointer;
+      pointer-events: auto;
+    }
+    .dual-range-input::-moz-range-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 2.5px solid var(--accent);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+      cursor: pointer;
+      pointer-events: auto;
+    }
+    .year-gauge-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-top: -4px;
+    }
   </style>
 </head>
 <body class="auth-locked">
@@ -205,6 +382,16 @@
             </svg>
             <input type="text" id="searchInput" placeholder="제목, 감독·작가, #태그 검색..." />
           </div>
+          <button type="button" id="openSortBtn" class="sort-btn" aria-haspopup="true" aria-expanded="false">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h13"></path>
+              <path d="M3 12h9"></path>
+              <path d="M3 18h5"></path>
+              <path d="M17 8v12"></path>
+              <path d="M14 17l3 3 3-3"></path>
+            </svg>
+            <span id="openSortLabel">정렬</span>
+          </button>
           <button type="button" id="openFilterBtn" class="filter-btn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="4" y1="6" x2="20" y2="6"></line>
@@ -213,6 +400,12 @@
             </svg>
             필터
           </button>
+          <div id="sortPopover" class="sort-popover hidden" role="menu">
+            <button type="button" class="sort-opt-btn active" data-sort-opt="latest"><span>최신순</span><span class="sort-check">✓</span></button>
+            <button type="button" class="sort-opt-btn" data-sort-opt="score"><span>종합점수순</span><span class="sort-check"></span></button>
+            <button type="button" class="sort-opt-btn" data-sort-opt="myRating"><span>내 평점순</span><span class="sort-check"></span></button>
+            <button type="button" class="sort-opt-btn" data-sort-opt="title"><span>제목순</span><span class="sort-check"></span></button>
+          </div>
         </div>
         <div id="cardGrid" class="card-grid"></div>
       </section>
@@ -527,34 +720,30 @@
     </div>
   </div>
 
-  <!-- MODAL 4: FILTER SHEET -->
+  <!-- MODAL 4: FILTER SHEET (Q-7) -->
   <div id="filterModal" class="modal-backdrop hidden">
     <div class="sheet">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
-        <span class="sheet-title">상세 필터 및 정렬</span>
+        <span class="sheet-title">상세 필터</span>
         <button type="button" class="sheet-close" data-close="filterModal">✕</button>
       </div>
       <div class="sheet-body">
         <div>
-          <div class="field-label">분야</div>
-          <div id="fltCatPills" class="pill-wrap"></div>
-        </div>
-        <div>
-          <div class="field-label">정렬</div>
-          <div id="fltSortPills" class="pill-wrap"></div>
-        </div>
-        <div>
           <div class="field-label">연도</div>
-          <div id="fltYearPills" class="pill-wrap"></div>
+          <div id="fltYearGauge" class="year-gauge-box"></div>
         </div>
         <div>
           <div class="field-label">감상 평가</div>
           <div id="fltSentPills" class="pill-wrap"></div>
         </div>
-        <div>
+        <div id="fltExtraWrap">
           <div class="field-label">추가 필터 (중복)</div>
           <div id="fltExtraPills" class="pill-wrap"></div>
+        </div>
+        <div>
+          <div class="field-label">등록해주세요</div>
+          <div id="fltMissingPills" class="pill-wrap"></div>
         </div>
       </div>
       <div class="sheet-footer">
@@ -969,7 +1158,7 @@
 
   <script>
     (function () {
-      var BUILD_VER = 'v52';
+      var BUILD_VER = 'v53';
       try {
         if (localStorage.getItem('hobby_archive_sw_reset') !== BUILD_VER) {
           localStorage.setItem('hobby_archive_sw_reset', BUILD_VER);
@@ -987,11 +1176,11 @@
       } catch (e) {}
     })();
   </script>
-  <script src="./app.js?v=52"></script>
+  <script src="./app.js?v=53"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=52').then(function (reg) {
+        navigator.serviceWorker.register('./sw.js?v=53').then(function (reg) {
           if (reg && reg.update) reg.update();
         }).catch(function () {});
       });
