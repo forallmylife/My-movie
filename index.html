@@ -382,6 +382,198 @@
       color: var(--text-muted);
       margin-top: -4px;
     }
+    /* Q-12: 월별 포스터 점수 안내 (i) 아이콘 & 팝오버 */
+    .section-title {
+      position: relative;
+    }
+    .info-chip-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      border: 1px solid rgba(100, 116, 139, 0.35);
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--text-sub);
+      font-size: 11px;
+      font-weight: 800;
+      font-style: normal;
+      line-height: 1;
+      cursor: pointer;
+      vertical-align: middle;
+      margin-left: 4px;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+    body.dark .info-chip-btn {
+      border-color: rgba(255, 255, 255, 0.26);
+      background: rgba(255, 255, 255, 0.12);
+      color: rgba(255, 255, 255, 0.85);
+    }
+    .info-chip-btn:active {
+      transform: scale(0.92);
+    }
+    .score-info-popover {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      width: min(296px, 84vw);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 13px;
+      box-shadow: 0 14px 30px rgba(15, 23, 42, 0.18);
+      z-index: 32;
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.5;
+      color: var(--text-main);
+      word-break: keep-all;
+    }
+    .score-info-popover.hidden {
+      display: none !important;
+    }
+    .score-info-popover-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    /* Q-14: 수집품 3탭 (오리지날티켓 150 / 만화책·특전 50 / 게임칩 25) & 5x5 스와이프 페이저 */
+    .collection-bottom-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 5px;
+      margin-top: 10px;
+    }
+    .collection-tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      border-radius: 10px;
+      padding: 8px 4px;
+      font-size: 11.5px;
+      font-weight: 800;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+    .collection-tab-btn.active {
+      background: var(--bg-card);
+      color: var(--accent);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+    .collection-tab-sub {
+      font-size: 10px;
+      font-weight: 700;
+      opacity: 0.78;
+    }
+    .collection-swipe-pager {
+      display: flex;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      gap: 12px;
+    }
+    .collection-swipe-pager::-webkit-scrollbar {
+      display: none;
+    }
+    .collection-page-grid {
+      flex: 0 0 100%;
+      width: 100%;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .collection-page-grid.tab-ticket .mini-ticket-slot {
+      aspect-ratio: 2 / 3.25;
+      min-height: 78px;
+      border-radius: 9px;
+    }
+    .collection-page-grid.tab-comic .mini-ticket-slot {
+      aspect-ratio: 2 / 2.85;
+      min-height: 70px;
+      border-radius: 8px;
+    }
+    .collection-page-grid.tab-gamechip .mini-ticket-slot {
+      aspect-ratio: 1 / 1.08;
+      min-height: 58px;
+      border-radius: 10px;
+    }
+    .collection-dots-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .collection-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--border);
+      transition: width 0.18s ease, background 0.18s ease;
+    }
+    .collection-dot.active {
+      width: 18px;
+      background: var(--accent);
+    }
+    .holo-card-badge {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.55) !important;
+      box-shadow: 0 4px 14px rgba(168, 85, 247, 0.28);
+    }
+    .holo-card-badge::after,
+    .ticket-flip-scene.holo-v2 .ticket-face-front::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(
+        125deg,
+        rgba(255, 0, 128, 0.16) 0%,
+        rgba(255, 230, 0, 0.18) 28%,
+        rgba(0, 230, 255, 0.2) 55%,
+        rgba(168, 85, 247, 0.18) 80%,
+        rgba(255, 255, 255, 0.12) 100%
+      );
+      mix-blend-mode: screen;
+      border-radius: inherit;
+    }
+    .comic-ver-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px;
+    }
+    .comic-ver-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .comic-ver-btn.active {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
   </style>
 </head>
 <body class="auth-locked">
@@ -923,24 +1115,24 @@
         <div class="display-settings-card" id="scoreWeightSettingsCard">
           <div class="display-settings-head">
             <span style="font-size:12.5px;font-weight:800;color:var(--text-main);">⚖️ 종합 점수 계산 비율 (통합 설정)</span>
-            <button type="button" id="resetScoreWeightsBtn" class="reset-display-btn">기본값 (50:25:25)</button>
+            <button type="button" id="resetScoreWeightsBtn" class="reset-display-btn">기본값 (70:15:15)</button>
           </div>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px;">
             <div>
               <div class="field-label" style="font-size:11px;margin-bottom:4px;">내 평점 %</div>
-              <input type="number" id="wMyInput" class="text-input" style="background:var(--bg-card);height:36px;font-size:12.5px;text-align:center;font-weight:800;" min="0" max="100" step="5" value="50" />
+              <input type="number" id="wMyInput" class="text-input" style="background:var(--bg-card);height:36px;font-size:12.5px;text-align:center;font-weight:800;" min="0" max="100" step="5" value="70" />
             </div>
             <div>
               <div class="field-label" style="font-size:11px;margin-bottom:4px;">외부 1 (로튼/교보)</div>
-              <input type="number" id="wExt1Input" class="text-input" style="background:var(--bg-card);height:36px;font-size:12.5px;text-align:center;font-weight:800;" min="0" max="100" step="5" value="25" />
+              <input type="number" id="wExt1Input" class="text-input" style="background:var(--bg-card);height:36px;font-size:12.5px;text-align:center;font-weight:800;" min="0" max="100" step="5" value="15" />
             </div>
             <div>
               <div class="field-label" style="font-size:11px;margin-bottom:4px;">외부 2 (메타/알라딘)</div>
-              <input type="number" id="wExt2Input" class="text-input" style="background:var(--bg-card);height:36px;font-size:12.5px;text-align:center;font-weight:800;" min="0" max="100" step="5" value="25" />
+              <input type="number" id="wExt2Input" class="text-input" style="background:var(--bg-card);height:36px;font-size:12.5px;text-align:center;font-weight:800;" min="0" max="100" step="5" value="15" />
             </div>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <span id="scoreWeightSummaryText" style="font-size:11px;color:var(--text-muted);line-height:1.35;">현재 비율 50 : 25 : 25 (미입력 항목은 자동 보정)</span>
+            <span id="scoreWeightSummaryText" style="font-size:11px;color:var(--text-muted);line-height:1.35;">현재 비율 70 : 15 : 15 (미입력 항목은 자동 보정)</span>
             <button type="button" id="saveScoreWeightsBtn" class="aladin-btn" style="height:32px;padding:0 12px;background:var(--accent);font-size:11.5px;">적용</button>
           </div>
         </div>
@@ -1219,12 +1411,29 @@
     </div>
   </div>
 
+  <!-- MODAL 15: DUPLICATE RECORD CONFIRMATION (Q-13) -->
+  <div id="dupConfirmModal" class="modal-backdrop center hidden">
+    <div class="sheet" style="max-width:360px;">
+      <div class="sheet-header">
+        <span class="sheet-title">⚠️ 이미 등록된 작품이에요</span>
+        <button type="button" class="sheet-close" data-close="dupConfirmModal">✕</button>
+      </div>
+      <div class="sheet-body" style="gap:10px;">
+        <div id="dupConfirmBody" style="font-size:13px;line-height:1.55;color:var(--text-main);word-break:keep-all;"></div>
+      </div>
+      <div class="sheet-footer">
+        <button type="button" class="btn-secondary" data-close="dupConfirmModal">취소</button>
+        <button type="button" id="dupConfirmProceedBtn" class="btn-primary">그래도 추가</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST -->
   <div id="toast" class="toast"></div>
 
   <script>
     (function () {
-      var BUILD_VER = 'v54';
+      var BUILD_VER = 'v55';
       try {
         if (localStorage.getItem('hobby_archive_sw_reset') !== BUILD_VER) {
           localStorage.setItem('hobby_archive_sw_reset', BUILD_VER);
@@ -1242,11 +1451,11 @@
       } catch (e) {}
     })();
   </script>
-  <script src="./app.js?v=54"></script>
+  <script src="./app.js?v=55"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=54').then(function (reg) {
+        navigator.serviceWorker.register('./sw.js?v=55').then(function (reg) {
           if (reg && reg.update) reg.update();
         }).catch(function () {});
       });
