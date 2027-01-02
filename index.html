@@ -44,6 +44,66 @@
     #accountModal.auth-forced [data-close="accountModal"] {
       display: none !important;
     }
+    /* Q-4: 상단 헤더 공간 확보 & 우측 하단 검정 원형 + FAB */
+    .top-header .brand {
+      min-width: 0;
+      flex: 1;
+      gap: 6px;
+    }
+    .top-header .brand-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .top-header .header-tier-badges {
+      flex-shrink: 0;
+      gap: 4px;
+    }
+    .top-header .header-actions {
+      flex-shrink: 0;
+      gap: 6px;
+    }
+    .main-content {
+      padding-bottom: calc(116px + env(safe-area-inset-bottom)) !important;
+    }
+    body.has-mini-player .main-content {
+      padding-bottom: calc(176px + env(safe-area-inset-bottom)) !important;
+    }
+    .fab-add-btn {
+      position: fixed;
+      right: 18px;
+      bottom: calc(76px + env(safe-area-inset-bottom));
+      width: 52px;
+      height: 52px;
+      border-radius: 999px;
+      background: #111827;
+      color: #FFFFFF;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 38;
+      transition: bottom 0.22s ease, transform 0.15s ease, box-shadow 0.2s ease;
+    }
+    body.dark .fab-add-btn {
+      background: #0B0F19;
+      border-color: rgba(255, 255, 255, 0.22);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+    }
+    .fab-add-btn:active {
+      transform: scale(0.93);
+    }
+    body.has-mini-player .fab-add-btn {
+      bottom: calc(138px + env(safe-area-inset-bottom));
+    }
+    body.device-tablet .fab-add-btn {
+      right: max(18px, calc(50vw - 380px + 18px));
+    }
+    body.device-desktop .fab-add-btn {
+      right: max(22px, calc(50vw - 520px + 22px));
+    }
   </style>
 </head>
 <body class="auth-locked">
@@ -86,7 +146,6 @@
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
-        <button type="button" id="openAddBtn" class="add-pill-btn">+ 기록하기</button>
       </div>
     </header>
 
@@ -179,6 +238,14 @@
         </div>
       </div>
     </div>
+
+    <!-- FLOATING ADD RECORD FAB (Q-4) -->
+    <button type="button" id="openAddBtn" class="fab-add-btn" aria-label="새 취미 기록하기" title="새 취미 기록하기">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+    </button>
 
     <!-- BOTTOM STICKY 3-TAB NAV -->
     <nav class="bottom-nav">
@@ -859,7 +926,7 @@
 
   <script>
     (function () {
-      var BUILD_VER = 'v50';
+      var BUILD_VER = 'v51';
       try {
         if (localStorage.getItem('hobby_archive_sw_reset') !== BUILD_VER) {
           localStorage.setItem('hobby_archive_sw_reset', BUILD_VER);
@@ -877,11 +944,11 @@
       } catch (e) {}
     })();
   </script>
-  <script src="./app.js?v=50"></script>
+  <script src="./app.js?v=51"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=50').then(function (reg) {
+        navigator.serviceWorker.register('./sw.js?v=51').then(function (reg) {
           if (reg && reg.update) reg.update();
         }).catch(function () {});
       });
