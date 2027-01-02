@@ -27,7 +27,8 @@
     { id: 'movie', label: '🎬 영화' },
     { id: 'drama', label: '📺 드라마' },
     { id: 'game', label: '🎮 게임' },
-    { id: 'book', label: '📚 책' }
+    { id: 'book', label: '📚 책' },
+    { id: 'comic', label: '💬 코믹스' }
   ];
 
   const SENTIMENTS = [
@@ -42,11 +43,13 @@
   const OTTS = ['넷플릭스', '디즈니+', '티빙', '쿠팡플레이', '웨이브'];
   const GAME_PLATFORMS = ['Steam', 'PS5', 'Switch', 'Xbox', 'PC', '모바일'];
   const BOOK_PLATFORMS = ['종이책', '밀리의 서재', '리디북스', '예스24', '교보문고'];
+  const COMIC_PLATFORMS = ['단행본', 'e북(리디/알라딘)', '만화카페', '도서관'];
   const PALETTES = {
     movie: [['#7C2D12', '#1C1917'], ['#881337', '#1E1B4B'], ['#1E3A8A', '#0F172A']],
     drama: [['#064E3B', '#0F172A'], ['#312E81', '#111827']],
     game: [['#0F766E', '#1E3A8A'], ['#4C1D95', '#111827']],
-    book: [['#1D4ED8', '#0F172A'], ['#9A3412', '#1C1917']]
+    book: [['#1D4ED8', '#0F172A'], ['#9A3412', '#1C1917']],
+    comic: [['#B45309', '#1C1917'], ['#9D174D', '#1E1B4B'], ['#0F766E', '#111827']]
   };
 
   const TICKET_V1_POSTER_STYLES = {
@@ -695,7 +698,10 @@
       perk: false,
       filmAdapt: false,
       friendRec: false,
-      poster: ''
+      poster: '',
+      fallbackPoster: '',
+      driveFileId: '',
+      comicMeta: null
     },
     tempFilter: null,
     aiThemePool: [],
@@ -722,6 +728,7 @@
     if (/스파이더맨|유니버스|애니|비주얼|프레임|아트|아케인/.test(text)) return '🎨 감각적 비주얼 · 아트워크';
     if (/젤다|발더스|rpg|세계관|판타지|모험|왕국|엘든/.test(text)) return '🗺️ 방대한 세계관 · 판타지 모험';
     if (/기생충|단절|세브란스|미스터리|스릴러|살인|추리|복선|청문회|오펜하이머/.test(text)) return '🧩 치밀한 미스터리 · 서스펜스';
+    if (rec.category === 'comic') return '💬 코믹스 · 단행본 컬렉션';
     if (rec.category === 'book') return '📚 지적 자극 · 독서 노트';
     if (rec.category === 'game') return '🎮 몰입형 게임 아카이브';
     return '✨ 취향 저격 시네마';
@@ -778,6 +785,8 @@
     } else if (rec.category === 'game') {
       const mt = rec.meta !== null && rec.meta !== '' && !isNaN(Number(rec.meta)) ? Number(rec.meta) : 0;
       if (mt > 0) entries.push({ val: mt, weight: w.ext1 + w.ext2 });
+    } else if (rec.category === 'comic') {
+      // 출판 코믹스는 외부 별점 제외, 내 평점만 100% 반영
     } else {
       const rt = rec.rt !== null && rec.rt !== '' && !isNaN(Number(rec.rt)) ? Number(rec.rt) : 0;
       const mt = rec.meta !== null && rec.meta !== '' && !isNaN(Number(rec.meta)) ? Number(rec.meta) : 0;
@@ -806,7 +815,7 @@
     if (rec.status === 'wish') return '예정';
     if (rec.status === 'done') return '완료';
     if (rec.status === 'drop') return '하차';
-    if (rec.category === 'book') return '읽는중';
+    if (rec.category === 'book' || rec.category === 'comic') return '읽는중';
     if (rec.category === 'game') return '플레이중';
     return '시청중';
   }
@@ -869,6 +878,17 @@
 
   function escapeHtml(str) {
     return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+
+  function buildPosterImgTag(rec, cls, altText) {
+    const src = (rec && rec.poster) ? String(rec.poster).trim() : '';
+    if (!src) return '';
+    const fb = (rec && rec.fallbackPoster) ? String(rec.fallbackPoster).trim() : '';
+    const hasFb = !!fb && fb !== src;
+    const onerr = hasFb
+      ? "if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback='';}else{this.remove();}"
+      : 'this.remove();';
+    return `<img class="${cls}" src="${escapeHtml(src)}"${hasFb ? ` data-fallback="${escapeHtml(fb)}"` : ''} alt="${escapeHtml(altText || '')}" loading="lazy" onerror="${onerr}" />`;
   }
 
   function openModal(id) {
@@ -1027,8 +1047,8 @@
       const isPlayingThis = state.ostActiveId === r.id && state.ostIsPlaying;
 
       let miniIcons = '';
-      if (r.category === 'book') {
-        if (r.filmAdapt) miniIcons += `<span class="mini-circle-btn" title="영화화">🎬</span>`;
+      if (r.category === 'book' || r.category === 'comic') {
+        if (r.filmAdapt) miniIcons += `<span class="mini-circle-btn" title="${r.category === 'comic' ? '애니·실사화' : '영화화'}">🎬</span>`;
       } else {
         if (r.ost) miniIcons += `<button type="button" class="mini-circle-btn ${isPlayingThis ? 'ost-playing' : ''}" data-action="ost" data-id="${r.id}" title="대표 OST 재생">🎧</button>`;
       }
@@ -1052,6 +1072,12 @@
         const pct = Math.round((cur / total) * 100);
         actionBtn = `<button type="button" class="front-action-btn btn-progress" data-action="editBookPage" data-id="${r.id}">${cur}/${total}p ✎</button>`;
         progressBarHtml = `<div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>`;
+      } else if (r.status === 'in_progress' && r.category === 'comic') {
+        const total = Math.max(1, Number(r.total) || 10);
+        const cur = Math.min(total, Number(r.progress) || 1);
+        const pct = Math.round((cur / total) * 100);
+        actionBtn = `<button type="button" class="front-action-btn btn-progress" data-action="incComic" data-id="${r.id}">${cur}/${total}권</button>`;
+        progressBarHtml = `<div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>`;
       } else if (r.status === 'done' && r.category === 'movie') {
         actionBtn = `<button type="button" class="front-action-btn ${r.perk ? 'btn-perk-on' : 'btn-perk-off'}" data-action="perk" data-id="${r.id}">🖼️ 특전</button>`;
       }
@@ -1069,8 +1095,8 @@
       }
 
       let backTags = '';
-      if (r.category === 'book') {
-        if (r.filmAdapt) backTags += `<span class="back-tag-pill">🎬 영화화</span>`;
+      if (r.category === 'book' || r.category === 'comic') {
+        if (r.filmAdapt) backTags += `<span class="back-tag-pill">${r.category === 'comic' ? '🎬 애니·실사화' : '🎬 영화화'}</span>`;
       } else {
         if (r.ost) backTags += `<button type="button" class="back-tag-pill" data-action="ost" data-id="${r.id}">🎧 귀호강</button>`;
       }
@@ -1080,7 +1106,7 @@
         <div class="flip-scene" data-flip-id="${r.id}">
           <div class="flip-card ${isFlipped ? 'flipped' : ''}">
             <div class="card-face card-front" style="background:linear-gradient(145deg, ${c1}, ${c2});">
-              ${r.poster ? `<img class="card-poster-img" src="${escapeHtml(r.poster)}" alt="${escapeHtml(r.title)}" loading="lazy" onerror="this.remove();" />` : ''}
+              ${buildPosterImgTag(r, 'card-poster-img', r.title)}
               <div class="poster-bg-art">
                 <svg width="100%" height="100%" viewBox="0 0 180 280" preserveAspectRatio="none">
                   <circle cx="135" cy="95" r="56" fill="none" stroke="#fff" stroke-width="1.5" />
@@ -1110,7 +1136,7 @@
             </div>
             <div class="card-face card-back">
               <div class="back-title">${escapeHtml(r.title)}</div>
-              <div class="back-sub">${escapeHtml(r.venue || r.creator || '-')}</div>
+              <div class="back-sub">${escapeHtml(r.category === 'comic' && r.publisher ? `${r.venue || r.creator || '-'} · ${r.publisher}` : (r.venue || r.creator || '-'))}</div>
               <div class="back-release-date">${escapeHtml(getReleaseDateLabel(r))}</div>
               <div class="back-scores">${scoreChips}${r.category === 'game' && Number(r.playtime) > 0 ? `<span class="back-playtime-chip">⏱️ ${Number(r.playtime)}h</span>` : ''}</div>
               <div class="back-review-block">${escapeHtml(r.review || '등록된 한 줄 평이 없습니다.')}</div>
@@ -1127,7 +1153,7 @@
   }
 
   function getReleaseDateLabel(rec) {
-    const prefix = rec.category === 'game' ? '발매일' : (rec.category === 'book' ? '출간일' : '개봉일');
+    const prefix = rec.category === 'game' ? '발매일' : ((rec.category === 'book' || rec.category === 'comic') ? '출간일' : '개봉일');
     const raw = (rec.date || '').trim();
     if (!raw) return `${prefix} 미입력`;
     return `${prefix} ${raw.replace(/-/g, '.')}`;
@@ -2341,7 +2367,8 @@
         { id: 'movie', label: '🎬 영화 대상' },
         { id: 'drama', label: '📺 드라마 대상' },
         { id: 'game', label: '🎮 게임 대상' },
-        { id: 'book', label: '📚 책 대상' }
+        { id: 'book', label: '📚 책 대상' },
+        { id: 'comic', label: '💬 코믹스 대상' }
       ];
 
       const plaquesHtml = cats.map(c => {
@@ -2366,7 +2393,7 @@
         return `
           <div class="award-plaque">
             <div class="mini-poster-thumb" style="background:linear-gradient(155deg, ${c1}, ${c2});">
-              ${best.poster ? `<img class="mini-poster-img" src="${escapeHtml(best.poster)}" alt="" loading="lazy" onerror="this.remove();" /><div class="poster-overlay"></div>` : ''}
+              ${best.poster ? `${buildPosterImgTag(best, 'mini-poster-img', '')}<div class="poster-overlay"></div>` : ''}
               <div class="mini-poster-text">${escapeHtml(best.title)}</div>
             </div>
             <div class="award-info">
@@ -2402,7 +2429,7 @@
           <div class="month-slot">
             <span class="month-label">${m}월</span>
             <div class="month-poster-card filled" style="background:linear-gradient(155deg, ${c1}, ${c2});">
-              ${monthBest.poster ? `<img class="card-poster-img" src="${escapeHtml(monthBest.poster)}" alt="" loading="lazy" onerror="this.remove();" /><div class="poster-overlay"></div>` : ''}
+              ${monthBest.poster ? `${buildPosterImgTag(monthBest, 'card-poster-img', '')}<div class="poster-overlay"></div>` : ''}
               ${showYearBadge && yr ? `<span class="month-year-badge">${yr}년</span>` : ''}
               <span class="month-poster-name">${escapeHtml(monthBest.title)}</span>
               <span class="month-poster-score">${sc > 0 ? sc + '점' : ''}</span>
@@ -2444,7 +2471,7 @@
       const map = {};
       state.records.forEach(r => {
         if (r.status !== 'done') return;
-        if (!['movie', 'drama', 'book'].includes(r.category)) return;
+        if (!['movie', 'drama', 'book', 'comic'].includes(r.category)) return;
         const name = (r.creator || '').trim();
         if (!name) return;
         if (!map[name]) map[name] = [];
@@ -2464,23 +2491,23 @@
       const bannerHtml = `
         <div class="creator-criteria-note">
           <span>ℹ️</span>
-          <span>영화 · 드라마 · 책 분야 <b>3작품 이상</b> 기록한 크리에이터가 자동 집계됩니다</span>
+          <span>영화 · 드라마 · 책 · 코믹스 분야 <b>3작품 이상</b> 기록한 크리에이터가 자동 집계됩니다</span>
         </div>
       `;
 
       if (!list.length) {
-        container.innerHTML = bannerHtml + `<div class="empty-state">아직 3작품 이상 기록된 영화·드라마·책 크리에이터가 없습니다.</div>`;
+        container.innerHTML = bannerHtml + `<div class="empty-state">아직 3작품 이상 기록된 영화·드라마·책·코믹스 크리에이터가 없습니다.</div>`;
         return;
       }
 
       container.innerHTML = bannerHtml + list.map(item => {
-        const roleLabel = item.works[0].category === 'book' ? '작가' : '감독';
+        const roleLabel = item.works[0].category === 'comic' ? '만화가' : (item.works[0].category === 'book' ? '작가' : '감독');
         const chipsHtml = item.topWorks.map(w => {
           const [c1, c2] = getPalette(w);
           const sc = calcScore(w);
           return `
             <div class="film-chip">
-              <div class="film-chip-thumb" style="background:linear-gradient(155deg, ${c1}, ${c2});">${w.poster ? `<img class="mini-poster-img" src="${escapeHtml(w.poster)}" alt="" loading="lazy" onerror="this.remove();" />` : ''}</div>
+              <div class="film-chip-thumb" style="background:linear-gradient(155deg, ${c1}, ${c2});">${buildPosterImgTag(w, 'mini-poster-img', '')}</div>
               <div class="film-chip-info">
                 <div class="film-chip-title">${escapeHtml(w.title)}</div>
                 <div class="film-chip-score">${sc > 0 ? sc + '점' : '미평가'}</div>
@@ -2496,7 +2523,7 @@
                 <div class="creator-avatar-img-wrap">
                   ${(() => {
                     const cPhoto = getCreatorPhotoCache()[item.name] || (CREATOR_KNOWLEDGE[item.name] && CREATOR_KNOWLEDGE[item.name].photo) || '';
-                    const fallbackIcon = item.works[0].category === 'book' ? '✍️' : '🎬';
+                    const fallbackIcon = item.works[0].category === 'comic' ? '💬' : (item.works[0].category === 'book' ? '✍️' : '🎬');
                     return cPhoto
                       ? `<img class="creator-avatar-img" src="${escapeHtml(cPhoto)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='inline';" /><span style="font-size:17px;display:none;">${fallbackIcon}</span>`
                       : `<span style="font-size:17px;">${fallbackIcon}</span>`;
@@ -2790,7 +2817,7 @@
     const map = {};
     (state.records || []).forEach(r => {
       if (r.status !== 'done') return;
-      if (!['movie', 'drama', 'book'].includes(r.category)) return;
+      if (!['movie', 'drama', 'book', 'comic'].includes(r.category)) return;
       const name = (r.creator || '').trim();
       if (!name) return;
       if (!map[name]) map[name] = [];
@@ -2808,13 +2835,13 @@
     const myWorks = state.records.filter(r => r.status === 'done' && (r.creator || '').trim() === name);
     const rated = myWorks.map(calcScore).filter(v => v > 0);
     const avg = rated.length ? Math.round(rated.reduce((a, b) => a + b, 0) / rated.length) : 0;
-    const catMap = { movie: '영화', drama: '드라마', game: '게임', book: '책' };
+    const catMap = { movie: '영화', drama: '드라마', game: '게임', book: '책', comic: '코믹스' };
 
     const aiCached = getCreatorAiCache()[name];
     const isFetchingAi = !CREATOR_KNOWLEDGE[name] && !aiCached;
 
     const info = CREATOR_KNOWLEDGE[name] || aiCached || {
-      role: myWorks[0]?.category === 'book' ? '작가' : '감독 · 크리에이터',
+      role: myWorks[0]?.category === 'comic' ? '만화가' : (myWorks[0]?.category === 'book' ? '작가' : '감독 · 크리에이터'),
       origin: '아카이브 등록 크리에이터',
       genre: catMap[myWorks[0]?.category] || '드라마 · 픽션',
       bio: isFetchingAi
@@ -3286,7 +3313,7 @@ ${JSON.stringify(summaryRecords)}`;
         const pinned = isThemePinned(t.id);
 
         const posterSources = [
-          ...matched.map(r => ({ title: r.title, category: r.category, poster: r.poster || '' })),
+          ...matched.map(r => ({ title: r.title, category: r.category, poster: r.poster || '', fallbackPoster: r.fallbackPoster || '' })),
           ...recs.map(r => ({ title: r.title, category: r.cat, poster: '' }))
         ].slice(0, 3);
 
@@ -3294,7 +3321,7 @@ ${JSON.stringify(summaryRecords)}`;
           const [c1, c2] = getPalette(p);
           return `
             <div class="fanned-poster-card pos-${pIdx}" style="background:linear-gradient(150deg, ${c1}, ${c2});">
-              ${p.poster ? `<img class="card-poster-img" src="${escapeHtml(p.poster)}" alt="" loading="lazy" onerror="this.remove();" /><div class="poster-overlay"></div>` : ''}
+              ${p.poster ? `${buildPosterImgTag(p, 'card-poster-img', '')}<div class="poster-overlay"></div>` : ''}
               <span class="fanned-poster-title">${escapeHtml(p.title)}</span>
             </div>
           `;
@@ -3344,7 +3371,7 @@ ${JSON.stringify(summaryRecords)}`;
           const sealLabel = sc > 0 ? `${sc}점<br/>CLEAR` : 'CLEAR';
           return `
             <div class="stamp-slot collected" style="background:linear-gradient(145deg, ${c1}, ${c2});">
-              ${s.record.poster ? `<img class="card-poster-img" src="${escapeHtml(s.record.poster)}" alt="" loading="lazy" onerror="this.remove();" /><div class="poster-overlay"></div>` : ''}
+              ${s.record.poster ? `${buildPosterImgTag(s.record, 'card-poster-img', '')}<div class="poster-overlay"></div>` : ''}
               <span class="clear-seal">${sealLabel}</span>
               <div>
                 <div class="stamp-slot-name">${escapeHtml(s.title)}</div>
@@ -3463,7 +3490,7 @@ ${JSON.stringify(summaryRecords)}`;
         return `
           <div class="recorded-mini-card">
             <div class="recorded-mini-poster" style="background:linear-gradient(150deg, ${c1}, ${c2});">
-              ${r.poster ? `<img class="card-poster-img" src="${escapeHtml(r.poster)}" alt="" loading="lazy" onerror="this.remove();" /><div class="poster-overlay"></div>` : ''}
+              ${r.poster ? `${buildPosterImgTag(r, 'card-poster-img', '')}<div class="poster-overlay"></div>` : ''}
               <span>${escapeHtml(r.title)}</span>
             </div>
             <div style="min-width:0;flex:1;">
@@ -3642,7 +3669,7 @@ ${JSON.stringify(summaryRecords)}`;
       const rest = curDate.slice(4) || '-01-01';
       document.getElementById('fDate').value = `${item.year}${rest}`;
     }
-    if (item.total && (cat === 'drama' || cat === 'book')) {
+    if (item.total && (cat === 'drama' || cat === 'book' || cat === 'comic')) {
       document.getElementById('fTotal').value = item.total;
     }
     if (cat === 'movie' || cat === 'drama') {
@@ -3653,11 +3680,27 @@ ${JSON.stringify(summaryRecords)}`;
     } else if (cat === 'book') {
       if (typeof item.kyobo === 'number') document.getElementById('fKyobo').value = item.kyobo;
       if (typeof item.aladin === 'number') document.getElementById('fAladin').value = item.aladin;
+    } else if (cat === 'comic') {
+      state.form.comicMeta = {
+        author: item.author || item.creator || '',
+        illustrator: item.illustrator || '',
+        publisher: item.publisher || '',
+        isbn: item.isbn || '',
+        coverUrl: item.coverUrl || item.poster || '',
+        driveFileId: item.driveFileId || ''
+      };
     }
-    updatePosterPreviewUI(item.poster || '', `✓ '${item.title}' 정보 적용 완료`);
+    state.form.fallbackPoster = item.coverUrl || item.poster || '';
+    state.form.driveFileId = item.driveFileId || '';
+    const statusMsg = cat === 'comic'
+      ? (item.source === 'db'
+        ? `✓ Comics_DB '${item.title}' 표지·작가 적용 완료`
+        : `✓ '${item.title}' 적용 완료 (저장 시 Comics_DB·드라이브 자동 누적)`)
+      : `✓ '${item.title}' 정보 적용 완료`;
+    updatePosterPreviewUI(item.poster || '', statusMsg);
     updateLiveScore();
     document.getElementById('autoFetchCandidates').classList.add('hidden');
-    showToast('✨ 포스터와 정보가 자동 입력되었습니다!');
+    showToast(cat === 'comic' ? '✨ 코믹스 표지와 작가 정보가 입력되었습니다!' : '✨ 포스터와 정보가 자동 입력되었습니다!');
   }
 
   async function runAutoFetchMetadata() {
@@ -3688,11 +3731,17 @@ ${JSON.stringify(summaryRecords)}`;
         applyFetchedCandidate(data.items[0]);
       } else {
         candBox.innerHTML = data.items.map((it, idx) => {
-          const scores = [];
-          if (typeof it.rt === 'number') scores.push(`🍅 ${it.rt}%`);
-          if (typeof it.meta === 'number') scores.push(`Ⓜ️ ${it.meta}`);
-          if (typeof it.aladin === 'number') scores.push(`📘 ${it.aladin}`);
-          const sub = [it.year, it.creator, scores.join(' · ')].filter(Boolean).join(' · ');
+          let sub = '';
+          if (state.form.category === 'comic') {
+            const srcBadge = it.source === 'db' ? '📚 DB' : '🔍 카카오';
+            sub = [srcBadge, it.creator, it.publisher, it.year].filter(Boolean).join(' · ');
+          } else {
+            const scores = [];
+            if (typeof it.rt === 'number') scores.push(`🍅 ${it.rt}%`);
+            if (typeof it.meta === 'number') scores.push(`Ⓜ️ ${it.meta}`);
+            if (typeof it.aladin === 'number') scores.push(`📘 ${it.aladin}`);
+            sub = [it.year, it.creator, scores.join(' · ')].filter(Boolean).join(' · ');
+          }
           return `
             <button type="button" class="auto-cand-item" data-cand-idx="${idx}">
               <img class="auto-cand-thumb" src="${escapeHtml(it.poster || '')}" alt="" onerror="this.style.visibility='hidden';" />
@@ -3729,8 +3778,11 @@ ${JSON.stringify(summaryRecords)}`;
     state.form.perk = rec ? !!rec.perk : false;
     state.form.filmAdapt = rec ? !!rec.filmAdapt : false;
     state.form.friendRec = rec ? !!rec.friendRec : false;
+    state.form.fallbackPoster = rec ? (rec.fallbackPoster || '') : '';
+    state.form.driveFileId = rec ? (rec.driveFileId || '') : '';
+    state.form.comicMeta = rec ? (rec.comicMeta || null) : null;
 
-    const knownVenues = [...THEATERS, ...OTTS, ...GAME_PLATFORMS, ...BOOK_PLATFORMS];
+    const knownVenues = [...THEATERS, ...OTTS, ...GAME_PLATFORMS, ...BOOK_PLATFORMS, ...COMIC_PLATFORMS];
     if (rec && rec.venue && !knownVenues.includes(rec.venue)) {
       state.form.venue = '__custom__';
       document.getElementById('fVenueCustom').value = rec.venue;
@@ -3744,7 +3796,7 @@ ${JSON.stringify(summaryRecords)}`;
     const todayKey = getLocalTodayKey();
     document.getElementById('fDate').value = rec ? (rec.date || todayKey) : todayKey;
     document.getElementById('fConsumedDate').value = rec ? (rec.consumedDate || rec.date || todayKey) : todayKey;
-    document.getElementById('fTotal').value = rec && rec.total ? rec.total : (state.form.category === 'drama' ? 10 : 300);
+    document.getElementById('fTotal').value = rec && rec.total ? rec.total : (state.form.category === 'book' ? 300 : 10);
     document.getElementById('fPlaytime').value = rec && rec.playtime ? rec.playtime : '';
     document.getElementById('fMyRating').value = rec ? (rec.myRating || 0) : 4.0;
     document.getElementById('fRt').value = rec && rec.rt !== null ? rec.rt : '';
@@ -3778,20 +3830,20 @@ ${JSON.stringify(summaryRecords)}`;
     const relLbl = document.getElementById('fReleaseDateLabel');
     const conLbl = document.getElementById('fConsumedDateLabel');
     if (relLbl) {
-      relLbl.textContent = cat === 'game' ? '발매일' : (cat === 'book' ? '출간일' : '개봉일');
+      relLbl.textContent = cat === 'game' ? '발매일' : ((cat === 'book' || cat === 'comic') ? '출간일' : '개봉일');
     }
     if (conLbl) {
-      conLbl.textContent = cat === 'game' ? '플레이날짜' : (cat === 'book' ? '읽은날짜' : '관람날짜');
+      conLbl.textContent = cat === 'game' ? '플레이날짜' : ((cat === 'book' || cat === 'comic') ? '읽은날짜' : '관람날짜');
     }
 
     const extraMetaRow = document.getElementById('fExtraMetaRow');
     const totalWrap = document.getElementById('fTotalWrap');
     const playtimeWrap = document.getElementById('fPlaytimeWrap');
-    const showTotal = cat === 'drama' || cat === 'book';
+    const showTotal = cat === 'drama' || cat === 'book' || cat === 'comic';
     const showPlaytime = cat === 'game';
     totalWrap.classList.toggle('hidden', !showTotal);
     if (showTotal) {
-      document.getElementById('fTotalLabel').textContent = cat === 'drama' ? '전체 화수' : '전체 페이지';
+      document.getElementById('fTotalLabel').textContent = cat === 'drama' ? '전체 화수' : (cat === 'comic' ? '전체 권수' : '전체 페이지');
     }
     if (playtimeWrap) playtimeWrap.classList.toggle('hidden', !showPlaytime);
     if (extraMetaRow) extraMetaRow.classList.toggle('hidden', !(showTotal || showPlaytime));
@@ -3818,6 +3870,14 @@ ${JSON.stringify(summaryRecords)}`;
           <button type="button" class="choice-pill ${state.form.venue === '__custom__' ? 'active' : ''}" data-fvenue="__custom__">+ 직접 입력</button>
         </div>
       `;
+    } else if (cat === 'comic') {
+      venueLabel.textContent = '열람 형태 / 플랫폼';
+      document.getElementById('fVenuePills').innerHTML = `
+        <div class="venue-row">
+          ${COMIC_PLATFORMS.map(v => `<button type="button" class="choice-pill ${state.form.venue === v ? 'active' : ''}" data-fvenue="${v}">${v}</button>`).join('')}
+          <button type="button" class="choice-pill ${state.form.venue === '__custom__' ? 'active' : ''}" data-fvenue="__custom__">+ 직접 입력</button>
+        </div>
+      `;
     } else {
       venueLabel.textContent = '도서 형태 / 플랫폼';
       document.getElementById('fVenuePills').innerHTML = `
@@ -3838,8 +3898,8 @@ ${JSON.stringify(summaryRecords)}`;
     ).join('');
 
     let extraHtml = '';
-    if (cat === 'book') {
-      extraHtml += `<button type="button" class="choice-pill ${state.form.filmAdapt ? 'active' : ''}" data-fextra="filmAdapt">🎬 영화화</button>`;
+    if (cat === 'book' || cat === 'comic') {
+      extraHtml += `<button type="button" class="choice-pill ${state.form.filmAdapt ? 'active' : ''}" data-fextra="filmAdapt">${cat === 'comic' ? '🎬 애니·실사화' : '🎬 영화화'}</button>`;
     } else {
       extraHtml += `<button type="button" class="choice-pill ${state.form.ost ? 'active' : ''}" data-fextra="ost">🎧 귀호강</button>`;
     }
@@ -3849,7 +3909,7 @@ ${JSON.stringify(summaryRecords)}`;
     }
     extraHtml += `<button type="button" class="choice-pill ${state.form.friendRec ? 'active' : ''}" data-fextra="friendRec" style="${state.form.friendRec ? 'background:#DB2777;border-color:#DB2777;color:#FFFFFF;' : 'border-color:rgba(219,39,119,0.35);color:#BE185D;'}">💌 친구에게 추천하기</button>`;
     document.getElementById('fExtraPills').innerHTML = extraHtml;
-    document.getElementById('fOstBox').classList.toggle('hidden', !(cat !== 'book' && state.form.ost));
+    document.getElementById('fOstBox').classList.toggle('hidden', !(cat !== 'book' && cat !== 'comic' && state.form.ost));
 
     updateLiveScore();
   }
@@ -3869,6 +3929,67 @@ ${JSON.stringify(summaryRecords)}`;
     document.getElementById('fLiveScore').textContent = calcScore(temp) || '-';
   }
 
+  async function syncRecordMediaToBackend(record) {
+    if (!record) return;
+    if (!getProxyUrl()) return;
+    const isDriveUrl = u => String(u || '').includes('lh3.googleusercontent.com/d/');
+
+    try {
+      if (record.category === 'comic') {
+        const meta = record.comicMeta || {};
+        const rawCover = record.fallbackPoster || meta.coverUrl || record.poster || '';
+        const res = await callCloudApi({
+          action: 'upsertComic',
+          saveCoverToDrive: true,
+          comic: {
+            title: record.title,
+            author: meta.author || record.creator || '',
+            illustrator: meta.illustrator || '',
+            publisher: meta.publisher || record.publisher || '',
+            isbn: meta.isbn || '',
+            coverUrl: isDriveUrl(rawCover) ? '' : rawCover,
+            driveFileId: record.driveFileId || meta.driveFileId || ''
+          }
+        });
+        if (res && res.comic) {
+          const target = state.records.find(r => r.id === record.id);
+          if (target) {
+            if (!target.fallbackPoster && target.poster && !isDriveUrl(target.poster)) {
+              target.fallbackPoster = target.poster;
+            }
+            if (res.comic.driveFileId) target.driveFileId = res.comic.driveFileId;
+            if (res.comic.poster) target.poster = res.comic.poster;
+            if (res.comic.publisher && !target.publisher) target.publisher = res.comic.publisher;
+            saveRecords();
+            if (state.tab === 'home') renderHome();
+          }
+        }
+        return;
+      }
+
+      if (record.poster && !isDriveUrl(record.poster) && !String(record.poster).startsWith('data:')) {
+        const origUrl = record.poster;
+        const res = await callCloudApi({
+          action: 'saveImage',
+          imageUrl: origUrl,
+          title: record.title || record.id
+        });
+        if (res && res.driveUrl) {
+          const target = state.records.find(r => r.id === record.id);
+          if (target) {
+            target.fallbackPoster = origUrl;
+            target.driveFileId = res.fileId || '';
+            target.poster = res.driveUrl;
+            saveRecords();
+            if (state.tab === 'home') renderHome();
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('syncRecordMediaToBackend skipped:', err);
+    }
+  }
+
   function saveRecordFromForm() {
     const title = document.getElementById('fTitle').value.trim();
     const review = document.getElementById('fReview').value.trim();
@@ -3878,7 +3999,7 @@ ${JSON.stringify(summaryRecords)}`;
     const cat = state.form.category;
     const existing = state.editingId ? state.records.find(r => r.id === state.editingId) : null;
     if (!state.form.venue) {
-      const targetLbl = cat === 'game' ? '플랫폼' : (cat === 'book' ? '도서 형태·플랫폼' : '관람처');
+      const targetLbl = cat === 'game' ? '플랫폼' : (cat === 'book' ? '도서 형태·플랫폼' : (cat === 'comic' ? '열람 형태·플랫폼' : '관람처'));
       showToast(`${targetLbl}을(를) 하나 선택해 주세요.`);
       return;
     }
@@ -3890,13 +4011,22 @@ ${JSON.stringify(summaryRecords)}`;
       return;
     }
 
-    const total = (cat === 'drama' || cat === 'book') ? Math.max(1, Number(document.getElementById('fTotal').value) || (cat === 'drama' ? 10 : 300)) : 0;
+    const total = (cat === 'drama' || cat === 'book' || cat === 'comic')
+      ? Math.max(1, Number(document.getElementById('fTotal').value) || (cat === 'book' ? 300 : 10))
+      : 0;
+    const comicMeta = cat === 'comic' ? (state.form.comicMeta || (existing ? existing.comicMeta : null) || null) : null;
+    const posterVal = state.form.poster || (existing ? existing.poster : '') || '';
+    const fallbackVal = state.form.fallbackPoster || (existing ? existing.fallbackPoster : '') || '';
+    const driveIdVal = state.form.driveFileId || (existing ? existing.driveFileId : '') || '';
+
     const data = {
       id: existing ? existing.id : 'r_' + Date.now(),
       category: cat,
       status: existing ? existing.status : 'done',
       title,
       creator: document.getElementById('fCreator').value.trim(),
+      publisher: cat === 'comic' ? ((comicMeta && comicMeta.publisher) || (existing ? existing.publisher : '') || '') : '',
+      comicMeta,
       date: document.getElementById('fDate').value || getLocalTodayKey(),
       consumedDate: document.getElementById('fConsumedDate').value || document.getElementById('fDate').value || getLocalTodayKey(),
       playtime: cat === 'game' && document.getElementById('fPlaytime').value !== '' ? Number(document.getElementById('fPlaytime').value) : 0,
@@ -3909,18 +4039,20 @@ ${JSON.stringify(summaryRecords)}`;
       kyobo: cat === 'book' && document.getElementById('fKyobo').value !== '' ? Number(document.getElementById('fKyobo').value) : null,
       aladin: cat === 'book' && document.getElementById('fAladin').value !== '' ? Number(document.getElementById('fAladin').value) : null,
       sentiment: state.form.sentiment,
-      ost: cat !== 'book' && state.form.ost,
-      filmAdapt: cat === 'book' && state.form.filmAdapt,
+      ost: cat !== 'book' && cat !== 'comic' && state.form.ost,
+      filmAdapt: (cat === 'book' || cat === 'comic') && state.form.filmAdapt,
       series: state.form.series,
       perk: cat === 'movie' && state.form.perk,
       friendRec: !!state.form.friendRec,
-      ostTitle: cat !== 'book' && state.form.ost ? document.getElementById('fOstTitle').value.trim() : '',
-      ostUrl: cat !== 'book' && state.form.ost ? document.getElementById('fOstUrl').value.trim() : '',
+      ostTitle: cat !== 'book' && cat !== 'comic' && state.form.ost ? document.getElementById('fOstTitle').value.trim() : '',
+      ostUrl: cat !== 'book' && cat !== 'comic' && state.form.ost ? document.getElementById('fOstUrl').value.trim() : '',
       review,
       quote: document.getElementById('fQuote').value.trim().slice(0, 34),
       memo: document.getElementById('fMemo').value.trim(),
-      poster: state.form.poster || (existing ? existing.poster : '') || '',
-      progress: existing ? existing.progress : (cat === 'drama' ? 1 : 0),
+      poster: posterVal,
+      fallbackPoster: fallbackVal,
+      driveFileId: driveIdVal,
+      progress: existing ? existing.progress : ((cat === 'drama' || cat === 'comic') ? 1 : 0),
       total
     };
     data.theme = classifyTheme(data);
@@ -3935,6 +4067,7 @@ ${JSON.stringify(summaryRecords)}`;
       showToast(`저장 완료! [${data.theme}]에 자동 분류됨`);
     }
     saveRecords();
+    syncRecordMediaToBackend(data);
     closeModal('recordModal');
     evaluateStampbookChallenges(true);
     prewarmNewCreatorsAi();
@@ -3980,10 +4113,10 @@ ${JSON.stringify(summaryRecords)}`;
       ...SENTIMENTS.map(s => `<button type="button" class="choice-pill ${tf.sentiment === s.id ? 'active' : ''}" data-flt-sent="${s.id}">${s.label}</button>`)
     ].join('');
 
-    const isBook = tf.category === 'book';
+    const isBookOrComic = tf.category === 'book' || tf.category === 'comic';
     document.getElementById('fltExtraPills').innerHTML = `
-      ${isBook
-        ? `<button type="button" class="choice-pill ${tf.extra.filmAdapt ? 'active' : ''}" data-flt-extra="filmAdapt">🎬 영화화</button>`
+      ${isBookOrComic
+        ? `<button type="button" class="choice-pill ${tf.extra.filmAdapt ? 'active' : ''}" data-flt-extra="filmAdapt">${tf.category === 'comic' ? '🎬 애니·실사화' : '🎬 영화화'}</button>`
         : `<button type="button" class="choice-pill ${tf.extra.ost ? 'active' : ''}" data-flt-extra="ost">🎧 귀호강</button>`
       }
       <button type="button" class="choice-pill ${tf.extra.series ? 'active' : ''}" data-flt-extra="series">🔗 시리즈</button>
@@ -4144,7 +4277,7 @@ ${JSON.stringify(summaryRecords)}`;
     targets.forEach(r => {
       r.status = 'in_progress';
       r.date = today;
-      if (r.category === 'drama' && (!r.progress || r.progress < 1)) r.progress = 1;
+      if ((r.category === 'drama' || r.category === 'comic') && (!r.progress || r.progress < 1)) r.progress = 1;
       if (r.category === 'book' && !r.progress) r.progress = 0;
       state.wishlistSelected.delete(r.id);
     });
@@ -4174,7 +4307,7 @@ ${JSON.stringify(summaryRecords)}`;
 
     document.getElementById('wishlistModalTitle').textContent = `🛒 위시리스트 장바구니 (${allWish.length})`;
 
-    const catCounts = { all: allWish.length, movie: 0, drama: 0, game: 0, book: 0 };
+    const catCounts = { all: allWish.length, movie: 0, drama: 0, game: 0, book: 0, comic: 0 };
     allWish.forEach(r => { if (catCounts[r.category] !== undefined) catCounts[r.category]++; });
     document.getElementById('wishCatRow').innerHTML = CATEGORIES.map(c =>
       `<button type="button" class="cat-pill ${state.wishlistCat === c.id ? 'active' : ''}" data-wish-cat="${c.id}">${c.label} (${catCounts[c.id] || 0})</button>`
@@ -4209,8 +4342,8 @@ ${JSON.stringify(summaryRecords)}`;
       return;
     }
 
-    const catEmojiMap = { movie: '🎬', drama: '📺', game: '🎮', book: '📚' };
-    const catNameMap = { movie: '영화', drama: '드라마', game: '게임', book: '책' };
+    const catEmojiMap = { movie: '🎬', drama: '📺', game: '🎮', book: '📚', comic: '💬' };
+    const catNameMap = { movie: '영화', drama: '드라마', game: '게임', book: '책', comic: '코믹스' };
 
     listEl.innerHTML = filtered.map(r => {
       const [c1, c2] = getPalette(r);
@@ -4235,7 +4368,7 @@ ${JSON.stringify(summaryRecords)}`;
       return `
         <div class="wish-item ${checked ? 'selected' : ''}">
           <input type="checkbox" class="wish-item-cb" data-wish-sel-id="${r.id}" ${checked ? 'checked' : ''} />
-          <div class="wish-thumb" style="background:linear-gradient(150deg, ${c1}, ${c2});">${r.poster ? `<img class="mini-poster-img" src="${escapeHtml(r.poster)}" alt="" loading="lazy" onerror="this.remove();" />` : catEmoji}</div>
+          <div class="wish-thumb" style="background:linear-gradient(150deg, ${c1}, ${c2});">${r.poster ? buildPosterImgTag(r, 'mini-poster-img', '') : catEmoji}</div>
           <div class="wish-info">
             <div style="display:flex;align-items:center;gap:6px;min-width:0;">
               <div class="wish-title" style="min-width:0;">${escapeHtml(r.title)}</div>
@@ -4403,7 +4536,7 @@ ${JSON.stringify(summaryRecords)}`;
 
   function buildMyCloudSummary() {
     const done = (state.records || []).filter(r => r.status === 'done');
-    const counts = { movie: 0, drama: 0, game: 0, book: 0, tickets: 0 };
+    const counts = { movie: 0, drama: 0, game: 0, book: 0, comic: 0, tickets: 0 };
     done.forEach(r => {
       if (counts[r.category] !== undefined) counts[r.category]++;
     });
@@ -4415,7 +4548,8 @@ ${JSON.stringify(summaryRecords)}`;
       { id: 'movie', label: '영화 대상' },
       { id: 'drama', label: '드라마 대상' },
       { id: 'game', label: '게임 대상' },
-      { id: 'book', label: '책 대상' }
+      { id: 'book', label: '책 대상' },
+      { id: 'comic', label: '코믹스 대상' }
     ];
     const awards = catLabels.map(c => {
       const best = done.filter(r => r.category === c.id && calcScore(r) > 0)
@@ -4431,7 +4565,7 @@ ${JSON.stringify(summaryRecords)}`;
       };
     }).filter(Boolean).slice(0, 3);
 
-    const topCats = Object.entries({ '영화': counts.movie, '드라마': counts.drama, '게임': counts.game, '도서': counts.book })
+    const topCats = Object.entries({ '영화': counts.movie, '드라마': counts.drama, '게임': counts.game, '도서': counts.book, '코믹스': counts.comic })
       .sort((a, b) => b[1] - a[1]);
     const tagline = topCats[0][1] > 0
       ? `${topCats[0][0]} 중심으로 나만의 아카이브를 채우는 중!`
@@ -4827,12 +4961,13 @@ ${JSON.stringify(summaryRecords)}`;
       return;
     }
 
-    const c = f.counts || { movie: 0, drama: 0, game: 0, book: 0, tickets: 0 };
+    const c = f.counts || { movie: 0, drama: 0, game: 0, book: 0, comic: 0, tickets: 0 };
     const pills = [
       c.movie ? `<span class="fp-hero-pill">🎬 영화 ${c.movie}편</span>` : '',
       c.drama ? `<span class="fp-hero-pill">📺 드라마 ${c.drama}편</span>` : '',
       c.game ? `<span class="fp-hero-pill">🎮 게임 ${c.game}편</span>` : '',
-      c.book ? `<span class="fp-hero-pill">📚 도서 ${c.book}편</span>` : ''
+      c.book ? `<span class="fp-hero-pill">📚 도서 ${c.book}편</span>` : '',
+      c.comic ? `<span class="fp-hero-pill">💬 코믹스 ${c.comic}편</span>` : ''
     ].filter(Boolean).join('');
 
     const localPosterMap = new Map();
@@ -5357,7 +5492,7 @@ ${JSON.stringify(summaryRecords)}`;
           title: item.title,
           creator: item.creator || '',
           date: getLocalTodayKey(),
-          venue: item.venue || (item.cat === 'game' ? 'Steam' : (item.cat === 'book' ? '종이책' : '넷플릭스')),
+          venue: item.venue || (item.cat === 'game' ? 'Steam' : (item.cat === 'book' ? '종이책' : (item.cat === 'comic' ? '단행본' : '넷플릭스'))),
           myRating: 0,
           rt: null,
           meta: null,
@@ -5374,7 +5509,7 @@ ${JSON.stringify(summaryRecords)}`;
           memo: '',
           poster: item.poster || (state.records.find(r => normalizeTitleKey(r.title) === normalizeTitleKey(item.title) && r.poster)?.poster) || '',
           progress: 0,
-          total: item.cat === 'drama' ? 10 : (item.cat === 'book' ? 300 : 0)
+          total: (item.cat === 'drama' || item.cat === 'comic') ? 10 : (item.cat === 'book' ? 300 : 0)
         };
         newRec.theme = classifyTheme(newRec);
         state.records.unshift(newRec);
@@ -5449,7 +5584,7 @@ ${JSON.stringify(summaryRecords)}`;
           const next = order[(idx + 1) % order.length];
           rec.status = next;
           if (next === 'in_progress' && prev !== 'in_progress') {
-            if (rec.category === 'drama') rec.progress = 1;
+            if (rec.category === 'drama' || rec.category === 'comic') rec.progress = 1;
             if (rec.category === 'book') rec.progress = 0;
           }
           saveRecords();
@@ -5458,7 +5593,7 @@ ${JSON.stringify(summaryRecords)}`;
           showToast(`상태 변경: ${getStatusLabel(rec)}`);
         } else if (act === 'start') {
           rec.status = 'in_progress';
-          if (rec.category === 'drama') rec.progress = 1;
+          if (rec.category === 'drama' || rec.category === 'comic') rec.progress = 1;
           if (rec.category === 'book') rec.progress = 0;
           saveRecords();
           renderHome();
@@ -5472,6 +5607,18 @@ ${JSON.stringify(summaryRecords)}`;
             evaluateStampbookChallenges(true);
           } else {
             showToast(`${rec.progress}/${total}화 시청 완료`);
+          }
+          saveRecords();
+          renderHome();
+        } else if (act === 'incComic') {
+          const total = Math.max(1, Number(rec.total) || 10);
+          rec.progress = Math.min(total, (Number(rec.progress) || 0) + 1);
+          if (rec.progress >= total) {
+            rec.status = 'done';
+            showToast(`🎉 '${rec.title}' 완독 완료!`);
+            evaluateStampbookChallenges(true);
+          } else {
+            showToast(`${rec.progress}/${total}권 읽기 완료`);
           }
           saveRecords();
           renderHome();
@@ -5784,7 +5931,7 @@ ${JSON.stringify(summaryRecords)}`;
       const existing = state.records.find(r => normalizeTitleKey(r.title) === normalizeTitleKey(title));
       if (existing) return;
 
-      const catMap = { '영화': 'movie', '드라마': 'drama', '게임': 'game', '책': 'book' };
+      const catMap = { '영화': 'movie', '드라마': 'drama', '게임': 'game', '책': 'book', '코믹스': 'comic', '만화': 'comic' };
       const cat = catMap[rawCat] || 'movie';
       const today = new Date().toISOString().slice(0, 10);
       const newRec = {
@@ -5794,7 +5941,7 @@ ${JSON.stringify(summaryRecords)}`;
         title,
         creator: '',
         date: today,
-        venue: cat === 'game' ? 'Steam' : (cat === 'book' ? '종이책' : 'CGV'),
+        venue: cat === 'game' ? 'Steam' : (cat === 'book' ? '종이책' : (cat === 'comic' ? '단행본' : 'CGV')),
         myRating: 0,
         rt: null,
         meta: null,
@@ -5810,7 +5957,7 @@ ${JSON.stringify(summaryRecords)}`;
         quote: '',
         memo: '',
         progress: 0,
-        total: cat === 'drama' ? 10 : (cat === 'book' ? 300 : 0)
+        total: (cat === 'drama' || cat === 'comic') ? 10 : (cat === 'book' ? 300 : 0)
       };
       newRec.theme = classifyTheme(newRec);
       state.records.unshift(newRec);
@@ -5896,6 +6043,8 @@ ${JSON.stringify(summaryRecords)}`;
 
     document.getElementById('autoFetchBtn').addEventListener('click', runAutoFetchMetadata);
     document.getElementById('clearPosterBtn').addEventListener('click', () => {
+      state.form.fallbackPoster = '';
+      state.form.driveFileId = '';
       updatePosterPreviewUI('', '포스터가 제거되었습니다.');
     });
     document.getElementById('autoFetchCandidates').addEventListener('click', e => {
@@ -6096,4 +6245,4 @@ ${JSON.stringify(summaryRecords)}`;
   if (document.readyState !== 'loading') bootApp();
 })();
 // cache-sync v8
-// build-v45
+// build-v46
