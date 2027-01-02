@@ -859,7 +859,7 @@
 
   <script>
     (function () {
-      var BUILD_VER = 'v49';
+      var BUILD_VER = 'v50';
       try {
         if (localStorage.getItem('hobby_archive_sw_reset') !== BUILD_VER) {
           localStorage.setItem('hobby_archive_sw_reset', BUILD_VER);
@@ -877,11 +877,11 @@
       } catch (e) {}
     })();
   </script>
-  <script src="./app.js?v=49"></script>
+  <script src="./app.js?v=50"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=49').then(function (reg) {
+        navigator.serviceWorker.register('./sw.js?v=50').then(function (reg) {
           if (reg && reg.update) reg.update();
         }).catch(function () {});
       });
