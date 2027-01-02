@@ -676,9 +676,9 @@
     status: 'all',
     search: '',
     sort: 'latest',
-    year: 'all',
+    yearFilter: { mode: 'all', start: 2020, end: 2026 },
     sentiment: 'all',
-    extraFilters: { ost: false, filmAdapt: false, series: false, perk: false, serialDone: false, owned: false, seasonDone: false, noPoster: false },
+    extraFilters: { ost: false, filmAdapt: false, perk: false, serialDone: false, owned: false, seasonDone: false, noPoster: false },
     flippedIds: new Set(),
     editingId: null,
     memoId: null,
@@ -1010,17 +1010,48 @@
   }
 
   /* ===== FILTERING & HOME ===== */
+  function getRecordYearBounds() {
+    const curY = new Date().getFullYear();
+    const yrs = (state.records || [])
+      .map(r => Number(String(r.date || '').slice(0, 4)))
+      .filter(y => y >= 1950 && y <= curY + 2);
+    let maxY = yrs.length ? Math.max(...yrs, curY) : curY;
+    let minY = yrs.length ? Math.min(...yrs) : maxY - 5;
+    if (minY >= maxY) minY = maxY - 5;
+    return { minY, maxY };
+  }
+
+  function sanitizeCategoryExtraFilters(cat) {
+    if (!['movie', 'drama', 'anime'].includes(cat)) state.extraFilters.ost = false;
+    if (cat !== 'movie') state.extraFilters.perk = false;
+    if (cat !== 'comic') {
+      state.extraFilters.serialDone = false;
+      state.extraFilters.owned = false;
+    }
+    if (cat !== 'anime') state.extraFilters.seasonDone = false;
+    if (!['book', 'comic'].includes(cat)) state.extraFilters.filmAdapt = false;
+  }
+
   function getFilteredRecords(ignoreStatus) {
     const q = state.search.trim().toLowerCase();
     const list = state.records.filter(r => {
       if (r.status === 'wish') return false;
       if (state.category !== 'all' && r.category !== state.category) return false;
       if (!ignoreStatus && state.status !== 'all' && r.status !== state.status) return false;
-      if (state.year !== 'all' && !(r.date || '').startsWith(state.year)) return false;
+      const yf = state.yearFilter || { mode: 'all', start: 2020, end: 2026 };
+      if (yf.mode !== 'all') {
+        const recY = Number(String(r.date || '').slice(0, 4)) || 0;
+        if (yf.mode === 'single') {
+          if (recY !== Number(yf.start)) return false;
+        } else {
+          const lo = Math.min(Number(yf.start), Number(yf.end));
+          const hi = Math.max(Number(yf.start), Number(yf.end));
+          if (recY < lo || recY > hi) return false;
+        }
+      }
       if (state.sentiment !== 'all' && r.sentiment !== state.sentiment) return false;
-      if (state.extraFilters.ost && !r.ost) return false;
+      if (state.extraFilters.ost && !(['movie', 'drama', 'anime'].includes(r.category) && r.ost)) return false;
       if (state.extraFilters.filmAdapt && !r.filmAdapt) return false;
-      if (state.extraFilters.series && !r.series) return false;
       if (state.extraFilters.perk && !(r.category === 'movie' && r.perk)) return false;
       if (state.extraFilters.serialDone && !(r.category === 'comic' && r.serialDone)) return false;
       if (state.extraFilters.owned && !(r.category === 'comic' && r.owned)) return false;
@@ -1042,8 +1073,22 @@
     return list;
   }
 
+  function syncSortUI() {
+    const sortLabels = { latest: '정렬', score: '점수순', myRating: '평점순', title: '제목순' };
+    const sortBtn = document.getElementById('openSortBtn');
+    const sortLbl = document.getElementById('openSortLabel');
+    if (sortBtn) sortBtn.classList.toggle('has-sort', state.sort !== 'latest');
+    if (sortLbl) sortLbl.textContent = sortLabels[state.sort] || '정렬';
+    document.querySelectorAll('#sortPopover [data-sort-opt]').forEach(btn => {
+      const isAct = btn.dataset.sortOpt === state.sort;
+      btn.classList.toggle('active', isAct);
+      const chk = btn.querySelector('.sort-check');
+      if (chk) chk.textContent = isAct ? '✓' : '';
+    });
+  }
+
   function renderHome() {
-    document.getElementById('catRow').innerHTML = CATEGORIES.map(c =>
+    document.getElementById('catRow').innerHTML = CATEGORIES.filter(c => c.id !== 'all').map(c =>
       `<button type="button" class="cat-pill ${state.category === c.id ? 'active' : ''}" data-cat="${c.id}">${c.label}</button>`
     ).join('');
 
@@ -1061,8 +1106,10 @@
       `<button type="button" class="status-tab ${state.status === s.id ? 'active' : ''}" data-st="${s.id}">${s.label}<span>${counts[s.id]}</span></button>`
     ).join('');
 
-    const hasFlt = state.sort !== 'latest' || state.year !== 'all' || state.sentiment !== 'all' ||
-      state.extraFilters.ost || state.extraFilters.filmAdapt || state.extraFilters.series || state.extraFilters.perk || state.extraFilters.serialDone || state.extraFilters.owned || state.extraFilters.seasonDone || state.extraFilters.noPoster;
+    syncSortUI();
+    const yf = state.yearFilter || { mode: 'all' };
+    const hasFlt = yf.mode !== 'all' || state.sentiment !== 'all' ||
+      state.extraFilters.ost || state.extraFilters.filmAdapt || state.extraFilters.perk || state.extraFilters.serialDone || state.extraFilters.owned || state.extraFilters.seasonDone || state.extraFilters.noPoster;
     document.getElementById('openFilterBtn').classList.toggle('has-filter', hasFlt);
 
     const list = getFilteredRecords(false);
@@ -1088,7 +1135,6 @@
       } else {
         if (r.ost) miniIcons += `<button type="button" class="mini-circle-btn ${isPlayingThis ? 'ost-playing' : ''}" data-action="ost" data-id="${r.id}" title="대표 OST 재생">🎧</button>`;
       }
-      if (r.series) miniIcons += `<span class="mini-circle-btn" title="시리즈">🔗</span>`;
       if (r.category === 'comic' && r.serialDone) miniIcons += `<span class="mini-circle-btn" title="연재완료">🏁</span>`;
       if (r.category === 'anime' && r.seasonDone) miniIcons += `<span class="mini-circle-btn" title="완결시즌">🏁</span>`;
 
@@ -1140,7 +1186,6 @@
       } else {
         if (r.ost) backTags += `<button type="button" class="back-tag-pill" data-action="ost" data-id="${r.id}">🎧 귀호강</button>`;
       }
-      if (r.series) backTags += `<span class="back-tag-pill">🔗 시리즈</span>`;
       if (r.category === 'comic' && r.serialDone) backTags += `<span class="back-tag-pill">🏁 연재완료</span>`;
       if (r.category === 'anime' && r.seasonDone) backTags += `<span class="back-tag-pill">🏁 완결시즌</span>`;
 
@@ -3976,7 +4021,6 @@ ${JSON.stringify(summaryRecords)}`;
     } else {
       extraHtml += `<button type="button" class="choice-pill ${state.form.ost ? 'active' : ''}" data-fextra="ost">🎧 귀호강</button>`;
     }
-    extraHtml += `<button type="button" class="choice-pill ${state.form.series ? 'active' : ''}" data-fextra="series">🔗 시리즈</button>`;
     if (cat === 'movie') {
       extraHtml += `<button type="button" class="choice-pill ${state.form.perk ? 'active' : ''}" data-fextra="perk">🖼️ 특전 보유</button>`;
     }
@@ -4121,7 +4165,7 @@ ${JSON.stringify(summaryRecords)}`;
       sentiment: state.form.sentiment,
       ost: cat !== 'book' && cat !== 'comic' && state.form.ost,
       filmAdapt: (cat === 'book' || cat === 'comic') && state.form.filmAdapt,
-      series: state.form.series,
+      series: false,
       perk: cat === 'movie' && state.form.perk,
       serialDone: cat === 'comic' && state.form.serialDone,
       owned: cat === 'comic' && state.form.owned,
@@ -4157,12 +4201,14 @@ ${JSON.stringify(summaryRecords)}`;
     renderAll();
   }
 
-  /* ===== FILTER MODAL ===== */
+  /* ===== FILTER MODAL (Q-7) ===== */
   function openFilterModal() {
+    const { minY, maxY } = getRecordYearBounds();
+    const curYf = state.yearFilter || { mode: 'all', start: minY, end: maxY };
+    const start = Math.min(maxY, Math.max(minY, Number(curYf.start) || minY));
+    const end = Math.min(maxY, Math.max(start, Number(curYf.end) || maxY));
     state.tempFilter = {
-      category: state.category,
-      sort: state.sort,
-      year: state.year,
+      year: { mode: curYf.mode || 'all', start, end, minY, maxY },
       sentiment: state.sentiment,
       extra: { ...state.extraFilters }
     };
@@ -4170,50 +4216,103 @@ ${JSON.stringify(summaryRecords)}`;
     openModal('filterModal');
   }
 
+  function updateYearGaugeVisuals() {
+    const tf = state.tempFilter;
+    if (!tf) return;
+    const y = tf.year;
+    const span = Math.max(1, y.maxY - y.minY);
+    const valEl = document.getElementById('fltYearValText');
+    const fillEl = document.getElementById('fltYearFill');
+    const wrapEl = document.getElementById('fltYearRangeWrap');
+    if (wrapEl) wrapEl.classList.toggle('dimmed', y.mode === 'all');
+
+    if (y.mode === 'all') {
+      if (valEl) {
+        valEl.textContent = `전체기간 (${y.minY}~${y.maxY}년)`;
+        valEl.classList.add('is-all');
+      }
+      if (fillEl) {
+        fillEl.style.left = '0%';
+        fillEl.style.width = '100%';
+      }
+    } else if (y.mode === 'single') {
+      const pct = ((y.start - y.minY) / span) * 100;
+      if (valEl) {
+        valEl.textContent = `${y.start}년`;
+        valEl.classList.remove('is-all');
+      }
+      if (fillEl) {
+        fillEl.style.left = '0%';
+        fillEl.style.width = `${pct}%`;
+      }
+    } else {
+      const lo = Math.min(y.start, y.end);
+      const hi = Math.max(y.start, y.end);
+      const leftPct = ((lo - y.minY) / span) * 100;
+      const widthPct = ((hi - lo) / span) * 100;
+      if (valEl) {
+        valEl.textContent = lo === hi ? `${lo}년` : `${lo}~${hi}년`;
+        valEl.classList.remove('is-all');
+      }
+      if (fillEl) {
+        fillEl.style.left = `${leftPct}%`;
+        fillEl.style.width = `${widthPct}%`;
+      }
+    }
+  }
+
   function renderFilterModal() {
     const tf = state.tempFilter;
-    document.getElementById('fltCatPills').innerHTML = CATEGORIES.map(c =>
-      `<button type="button" class="choice-pill ${tf.category === c.id ? 'active' : ''}" data-flt-cat="${c.id}">${c.label}</button>`
+    const y = tf.year;
+    const isSingle = y.mode === 'single';
+    const isAll = y.mode === 'all';
+
+    document.getElementById('fltYearGauge').innerHTML = `
+      <div class="year-gauge-top">
+        <span id="fltYearValText" class="year-gauge-val ${isAll ? 'is-all' : ''}"></span>
+        <div class="year-mode-pills">
+          <button type="button" class="year-mode-btn ${isAll ? 'active' : ''}" data-year-mode="all">✓ 전체기간</button>
+          <button type="button" class="year-mode-btn ${isSingle ? 'active' : ''}" data-year-mode="single">${isSingle ? '● 단일연도' : '○ 단일연도'}</button>
+        </div>
+      </div>
+      <div id="fltYearRangeWrap" class="dual-range-wrap ${isAll ? 'dimmed' : ''}">
+        <div class="dual-range-track"></div>
+        <div id="fltYearFill" class="dual-range-fill"></div>
+        <input type="range" id="fltYearStartRange" class="dual-range-input" min="${y.minY}" max="${y.maxY}" step="1" value="${y.start}" />
+        ${isSingle ? '' : `<input type="range" id="fltYearEndRange" class="dual-range-input" min="${y.minY}" max="${y.maxY}" step="1" value="${y.end}" />`}
+      </div>
+      <div class="year-gauge-ticks">
+        <span>${y.minY}년</span>
+        <span>${y.maxY}년</span>
+      </div>
+    `;
+    updateYearGaugeVisuals();
+
+    document.getElementById('fltSentPills').innerHTML = SENTIMENTS.map(s =>
+      `<button type="button" class="choice-pill ${tf.sentiment === s.id ? 'active' : ''}" data-flt-sent="${s.id}">${s.label}</button>`
     ).join('');
 
-    const sorts = [
-      { id: 'latest', label: '최신순' },
-      { id: 'score', label: '종합점수순' },
-      { id: 'myRating', label: '내 평점순' },
-      { id: 'title', label: '제목순' }
-    ];
-    document.getElementById('fltSortPills').innerHTML = sorts.map(s =>
-      `<button type="button" class="choice-pill ${tf.sort === s.id ? 'active' : ''}" data-flt-sort="${s.id}">${s.label}</button>`
-    ).join('');
+    const cat = state.category;
+    let extraHtml = '';
+    if (['movie', 'drama', 'anime'].includes(cat)) {
+      extraHtml += `<button type="button" class="choice-pill ${tf.extra.ost ? 'active' : ''}" data-flt-extra="ost">🎧 귀호강</button>`;
+    }
+    if (cat === 'movie') {
+      extraHtml += `<button type="button" class="choice-pill ${tf.extra.perk ? 'active' : ''}" data-flt-extra="perk">🖼️ 특전 보유</button>`;
+    }
+    if (cat === 'comic') {
+      extraHtml += `<button type="button" class="choice-pill ${tf.extra.serialDone ? 'active' : ''}" data-flt-extra="serialDone">🏁 연재완료</button>`;
+      extraHtml += `<button type="button" class="choice-pill ${tf.extra.owned ? 'active' : ''}" data-flt-extra="owned">📚 소장중</button>`;
+    }
+    if (cat === 'anime') {
+      extraHtml += `<button type="button" class="choice-pill ${tf.extra.seasonDone ? 'active' : ''}" data-flt-extra="seasonDone">🏁 완결시즌</button>`;
+    }
 
-    const years = [{ id: 'all', label: '전체' }, { id: '2026', label: '2026' }, { id: '2025', label: '2025' }];
-    document.getElementById('fltYearPills').innerHTML = years.map(y =>
-      `<button type="button" class="choice-pill ${tf.year === y.id ? 'active' : ''}" data-flt-year="${y.id}">${y.label}</button>`
-    ).join('');
+    const extraWrap = document.getElementById('fltExtraWrap');
+    if (extraWrap) extraWrap.classList.toggle('hidden', !extraHtml);
+    document.getElementById('fltExtraPills').innerHTML = extraHtml;
 
-    document.getElementById('fltSentPills').innerHTML = [
-      `<button type="button" class="choice-pill ${tf.sentiment === 'all' ? 'active' : ''}" data-flt-sent="all">전체</button>`,
-      ...SENTIMENTS.map(s => `<button type="button" class="choice-pill ${tf.sentiment === s.id ? 'active' : ''}" data-flt-sent="${s.id}">${s.label}</button>`)
-    ].join('');
-
-    const isBookOrComic = tf.category === 'book' || tf.category === 'comic';
-    document.getElementById('fltExtraPills').innerHTML = `
-      ${isBookOrComic
-        ? `<button type="button" class="choice-pill ${tf.extra.filmAdapt ? 'active' : ''}" data-flt-extra="filmAdapt">${tf.category === 'comic' ? '🎬 애니·실사화' : '🎬 영화화'}</button>`
-        : `<button type="button" class="choice-pill ${tf.extra.ost ? 'active' : ''}" data-flt-extra="ost">🎧 귀호강</button>`
-      }
-      <button type="button" class="choice-pill ${tf.extra.series ? 'active' : ''}" data-flt-extra="series">🔗 시리즈</button>
-      ${tf.category === 'comic'
-        ? `<button type="button" class="choice-pill ${tf.extra.serialDone ? 'active' : ''}" data-flt-extra="serialDone">🏁 연재완료</button>
-           <button type="button" class="choice-pill ${tf.extra.owned ? 'active' : ''}" data-flt-extra="owned">📚 소장중</button>`
-        : tf.category === 'anime'
-        ? `<button type="button" class="choice-pill ${tf.extra.seasonDone ? 'active' : ''}" data-flt-extra="seasonDone">🏁 완결시즌</button>`
-        : `<button type="button" class="choice-pill ${tf.extra.perk ? 'active' : ''}" data-flt-extra="perk">🖼️ 특전 보유</button>
-           ${tf.category === 'all' ? `<button type="button" class="choice-pill ${tf.extra.serialDone ? 'active' : ''}" data-flt-extra="serialDone">🏁 연재완료</button>
-           <button type="button" class="choice-pill ${tf.extra.owned ? 'active' : ''}" data-flt-extra="owned">📚 소장중</button>
-           <button type="button" class="choice-pill ${tf.extra.seasonDone ? 'active' : ''}" data-flt-extra="seasonDone">🏁 완결시즌</button>` : ''}`
-      }
-      <div style="flex-basis:100%;height:0;"></div>
+    document.getElementById('fltMissingPills').innerHTML = `
       <button type="button" class="choice-pill ${tf.extra.noPoster ? 'active' : ''}" data-flt-extra="noPoster">📷 포스터 등록</button>
     `;
   }
@@ -5680,8 +5779,32 @@ ${JSON.stringify(summaryRecords)}`;
     document.getElementById('catRow').addEventListener('click', e => {
       const btn = e.target.closest('[data-cat]');
       if (!btn) return;
-      state.category = btn.dataset.cat;
+      const picked = btn.dataset.cat;
+      state.category = (state.category === picked) ? 'all' : picked;
+      sanitizeCategoryExtraFilters(state.category);
       renderHome();
+    });
+    document.getElementById('openSortBtn').addEventListener('click', e => {
+      e.stopPropagation();
+      const pop = document.getElementById('sortPopover');
+      const willOpen = pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !willOpen);
+      e.currentTarget.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.getElementById('sortPopover').addEventListener('click', e => {
+      const opt = e.target.closest('[data-sort-opt]');
+      if (!opt) return;
+      state.sort = opt.dataset.sortOpt;
+      document.getElementById('sortPopover').classList.add('hidden');
+      document.getElementById('openSortBtn').setAttribute('aria-expanded', 'false');
+      renderHome();
+    });
+    document.addEventListener('click', e => {
+      const pop = document.getElementById('sortPopover');
+      if (pop && !pop.classList.contains('hidden') && !e.target.closest('#sortPopover') && !e.target.closest('#openSortBtn')) {
+        pop.classList.add('hidden');
+        document.getElementById('openSortBtn')?.setAttribute('aria-expanded', 'false');
+      }
     });
     document.getElementById('statusBar').addEventListener('click', e => {
       const btn = e.target.closest('[data-st]');
@@ -5916,14 +6039,26 @@ ${JSON.stringify(summaryRecords)}`;
     document.getElementById('saveRecordBtn').addEventListener('click', saveRecordFromForm);
 
     document.getElementById('filterModal').addEventListener('click', e => {
-      const c = e.target.closest('[data-flt-cat]');
-      if (c) { state.tempFilter.category = c.dataset.fltCat; renderFilterModal(); return; }
-      const s = e.target.closest('[data-flt-sort]');
-      if (s) { state.tempFilter.sort = s.dataset.fltSort; renderFilterModal(); return; }
-      const y = e.target.closest('[data-flt-year]');
-      if (y) { state.tempFilter.year = y.dataset.fltYear; renderFilterModal(); return; }
+      const ym = e.target.closest('[data-year-mode]');
+      if (ym) {
+        const targetMode = ym.dataset.yearMode;
+        const y = state.tempFilter.year;
+        if (targetMode === 'all') {
+          y.mode = 'all';
+        } else if (targetMode === 'single') {
+          y.mode = (y.mode === 'single') ? 'range' : 'single';
+          if (y.mode === 'single') y.end = y.start;
+        }
+        renderFilterModal();
+        return;
+      }
       const se = e.target.closest('[data-flt-sent]');
-      if (se) { state.tempFilter.sentiment = se.dataset.fltSent; renderFilterModal(); return; }
+      if (se) {
+        const picked = se.dataset.fltSent;
+        state.tempFilter.sentiment = (state.tempFilter.sentiment === picked) ? 'all' : picked;
+        renderFilterModal();
+        return;
+      }
       const ex = e.target.closest('[data-flt-extra]');
       if (ex) {
         const k = ex.dataset.fltExtra;
@@ -5931,19 +6066,43 @@ ${JSON.stringify(summaryRecords)}`;
         renderFilterModal();
       }
     });
+    document.getElementById('filterModal').addEventListener('input', e => {
+      const startInp = e.target.closest('#fltYearStartRange');
+      const endInp = e.target.closest('#fltYearEndRange');
+      if (!startInp && !endInp) return;
+      const y = state.tempFilter.year;
+      if (y.mode === 'all') y.mode = 'range';
+      if (startInp) {
+        const val = Number(startInp.value);
+        if (y.mode === 'single') {
+          y.start = val;
+          y.end = val;
+        } else {
+          y.start = Math.min(val, y.end);
+          startInp.value = String(y.start);
+        }
+      } else if (endInp) {
+        const val = Number(endInp.value);
+        y.end = Math.max(val, y.start);
+        endInp.value = String(y.end);
+      }
+      updateYearGaugeVisuals();
+    });
     document.getElementById('resetFilterBtn').addEventListener('click', () => {
+      const { minY, maxY } = getRecordYearBounds();
       state.tempFilter = {
-        category: 'all', sort: 'latest', year: 'all', sentiment: 'all',
-        extra: { ost: false, filmAdapt: false, series: false, perk: false, serialDone: false, owned: false, seasonDone: false, noPoster: false }
+        year: { mode: 'all', start: minY, end: maxY, minY, maxY },
+        sentiment: 'all',
+        extra: { ost: false, filmAdapt: false, perk: false, serialDone: false, owned: false, seasonDone: false, noPoster: false }
       };
       renderFilterModal();
     });
     document.getElementById('applyFilterBtn').addEventListener('click', () => {
-      state.category = state.tempFilter.category;
-      state.sort = state.tempFilter.sort;
-      state.year = state.tempFilter.year;
+      const y = state.tempFilter.year;
+      state.yearFilter = { mode: y.mode, start: y.start, end: y.end };
       state.sentiment = state.tempFilter.sentiment;
       state.extraFilters = { ...state.tempFilter.extra };
+      sanitizeCategoryExtraFilters(state.category);
       closeModal('filterModal');
       renderHome();
     });
@@ -6377,4 +6536,4 @@ ${JSON.stringify(summaryRecords)}`;
   if (document.readyState !== 'loading') bootApp();
 })();
 // cache-sync v8
-// build-v52
+// build-v53
