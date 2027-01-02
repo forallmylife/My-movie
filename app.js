@@ -3604,6 +3604,7 @@ ${JSON.stringify(summaryRecords)}`;
     const rec = state.records.find(r => r.id === state.ostActiveId);
     if (!rec) {
       bar.classList.remove('show');
+      document.body.classList.remove('has-mini-player');
       if (modal) {
         modal.classList.add('hidden');
         modal.classList.remove('ost-bg-mode');
@@ -3646,7 +3647,9 @@ ${JSON.stringify(summaryRecords)}`;
       iframe.dataset.ytId = '';
     }
 
-    bar.classList.toggle('show', !state.ostExpanded);
+    const showMini = !state.ostExpanded;
+    bar.classList.toggle('show', showMini);
+    document.body.classList.toggle('has-mini-player', showMini);
 
     if (modal) {
       if (state.ostExpanded) {
@@ -6340,4 +6343,4 @@ ${JSON.stringify(summaryRecords)}`;
   if (document.readyState !== 'loading') bootApp();
 })();
 // cache-sync v8
-// build-v50
+// build-v51
