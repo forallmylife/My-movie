@@ -629,6 +629,7 @@
             <option value="game">게임</option>
             <option value="book">책</option>
             <option value="comic">코믹스</option>
+            <option value="anime">애니</option>
           </select>
         </div>
 
@@ -858,7 +859,7 @@
 
   <script>
     (function () {
-      var BUILD_VER = 'v47';
+      var BUILD_VER = 'v49';
       try {
         if (localStorage.getItem('hobby_archive_sw_reset') !== BUILD_VER) {
           localStorage.setItem('hobby_archive_sw_reset', BUILD_VER);
@@ -876,11 +877,11 @@
       } catch (e) {}
     })();
   </script>
-  <script src="./app.js?v=47"></script>
+  <script src="./app.js?v=49"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=47').then(function (reg) {
+        navigator.serviceWorker.register('./sw.js?v=49').then(function (reg) {
           if (reg && reg.update) reg.update();
         }).catch(function () {});
       });
