@@ -73,8 +73,8 @@
       position: fixed;
       right: 18px;
       bottom: calc(76px + env(safe-area-inset-bottom));
-      width: 52px;
-      height: 52px;
+      width: 60px;
+      height: 60px;
       border-radius: 999px;
       background: #111827;
       color: #FFFFFF;
@@ -103,6 +103,48 @@
     }
     body.device-desktop .fab-add-btn {
       right: max(22px, calc(50vw - 520px + 22px));
+    }
+    /* Q-5: 첫 방문 1회 온보딩 말풍선 */
+    .fab-tooltip {
+      position: fixed;
+      right: 88px;
+      bottom: calc(89px + env(safe-area-inset-bottom));
+      background: #111827;
+      color: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 800;
+      padding: 8px 13px;
+      border-radius: 12px;
+      white-space: nowrap;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
+      z-index: 38;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.25s ease, transform 0.25s ease, bottom 0.22s ease;
+    }
+    .fab-tooltip.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .fab-tooltip::after {
+      content: "";
+      position: absolute;
+      right: -6px;
+      top: 50%;
+      transform: translateY(-50%);
+      border-width: 6px 0 6px 7px;
+      border-style: solid;
+      border-color: transparent transparent transparent #111827;
+    }
+    body.has-mini-player .fab-tooltip {
+      bottom: calc(151px + env(safe-area-inset-bottom));
+    }
+    body.device-tablet .fab-tooltip {
+      right: calc(max(18px, calc(50vw - 380px + 18px)) + 70px);
+    }
+    body.device-desktop .fab-tooltip {
+      right: calc(max(22px, calc(50vw - 520px + 22px)) + 70px);
     }
   </style>
 </head>
@@ -239,9 +281,10 @@
       </div>
     </div>
 
-    <!-- FLOATING ADD RECORD FAB (Q-4) -->
+    <!-- FLOATING ADD RECORD FAB (Q-4 & Q-5) -->
+    <div id="fabOnboardingTooltip" class="fab-tooltip" role="status" aria-live="polite">눌러서 기록하세요</div>
     <button type="button" id="openAddBtn" class="fab-add-btn" aria-label="새 취미 기록하기" title="새 취미 기록하기">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <line x1="12" y1="5" x2="12" y2="19"></line>
         <line x1="5" y1="12" x2="19" y2="12"></line>
       </svg>
@@ -926,7 +969,7 @@
 
   <script>
     (function () {
-      var BUILD_VER = 'v51';
+      var BUILD_VER = 'v52';
       try {
         if (localStorage.getItem('hobby_archive_sw_reset') !== BUILD_VER) {
           localStorage.setItem('hobby_archive_sw_reset', BUILD_VER);
@@ -944,11 +987,11 @@
       } catch (e) {}
     })();
   </script>
-  <script src="./app.js?v=51"></script>
+  <script src="./app.js?v=52"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js?v=51').then(function (reg) {
+        navigator.serviceWorker.register('./sw.js?v=52').then(function (reg) {
           if (reg && reg.update) reg.update();
         }).catch(function () {});
       });
