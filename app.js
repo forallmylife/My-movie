@@ -677,7 +677,7 @@
     sort: 'latest',
     year: 'all',
     sentiment: 'all',
-    extraFilters: { ost: false, filmAdapt: false, series: false, perk: false, serialDone: false, owned: false, noPoster: false },
+    extraFilters: { ost: false, filmAdapt: false, series: false, perk: false, serialDone: false, owned: false, seasonDone: false, noPoster: false },
     flippedIds: new Set(),
     editingId: null,
     memoId: null,
@@ -700,6 +700,7 @@
       perk: false,
       serialDone: false,
       owned: false,
+      seasonDone: false,
       filmAdapt: false,
       friendRec: false,
       poster: '',
@@ -1022,6 +1023,7 @@
       if (state.extraFilters.perk && !(r.category === 'movie' && r.perk)) return false;
       if (state.extraFilters.serialDone && !(r.category === 'comic' && r.serialDone)) return false;
       if (state.extraFilters.owned && !(r.category === 'comic' && r.owned)) return false;
+      if (state.extraFilters.seasonDone && !(r.category === 'anime' && r.seasonDone)) return false;
       if (state.extraFilters.noPoster && (r.poster || '').trim()) return false;
       if (q) {
         const hay = `${r.title} ${r.creator} ${r.review} ${r.quote} ${r.venue} ${r.theme}`.toLowerCase();
@@ -1059,7 +1061,7 @@
     ).join('');
 
     const hasFlt = state.sort !== 'latest' || state.year !== 'all' || state.sentiment !== 'all' ||
-      state.extraFilters.ost || state.extraFilters.filmAdapt || state.extraFilters.series || state.extraFilters.perk || state.extraFilters.serialDone || state.extraFilters.owned || state.extraFilters.noPoster;
+      state.extraFilters.ost || state.extraFilters.filmAdapt || state.extraFilters.series || state.extraFilters.perk || state.extraFilters.serialDone || state.extraFilters.owned || state.extraFilters.seasonDone || state.extraFilters.noPoster;
     document.getElementById('openFilterBtn').classList.toggle('has-filter', hasFlt);
 
     const list = getFilteredRecords(false);
@@ -1087,6 +1089,7 @@
       }
       if (r.series) miniIcons += `<span class="mini-circle-btn" title="시리즈">🔗</span>`;
       if (r.category === 'comic' && r.serialDone) miniIcons += `<span class="mini-circle-btn" title="연재완료">🏁</span>`;
+      if (r.category === 'anime' && r.seasonDone) miniIcons += `<span class="mini-circle-btn" title="완결시즌">🏁</span>`;
 
       let actionBtn = '';
       let progressBarHtml = '';
@@ -1138,6 +1141,7 @@
       }
       if (r.series) backTags += `<span class="back-tag-pill">🔗 시리즈</span>`;
       if (r.category === 'comic' && r.serialDone) backTags += `<span class="back-tag-pill">🏁 연재완료</span>`;
+      if (r.category === 'anime' && r.seasonDone) backTags += `<span class="back-tag-pill">🏁 완결시즌</span>`;
 
       return `
         <div class="flip-scene" data-flip-id="${r.id}">
@@ -3826,6 +3830,7 @@ ${JSON.stringify(summaryRecords)}`;
     state.form.perk = rec ? !!rec.perk : false;
     state.form.serialDone = rec ? !!rec.serialDone : false;
     state.form.owned = rec ? !!rec.owned : false;
+    state.form.seasonDone = rec ? !!rec.seasonDone : false;
     state.form.filmAdapt = rec ? !!rec.filmAdapt : false;
     state.form.friendRec = rec ? !!rec.friendRec : false;
     state.form.fallbackPoster = rec ? (rec.fallbackPoster || '') : '';
@@ -3975,6 +3980,9 @@ ${JSON.stringify(summaryRecords)}`;
       extraHtml += `<button type="button" class="choice-pill ${state.form.serialDone ? 'active' : ''}" data-fextra="serialDone">🏁 연재완료</button>`;
       extraHtml += `<button type="button" class="choice-pill ${state.form.owned ? 'active' : ''}" data-fextra="owned">📚 소장중</button>`;
     }
+    if (cat === 'anime') {
+      extraHtml += `<button type="button" class="choice-pill ${state.form.seasonDone ? 'active' : ''}" data-fextra="seasonDone">🏁 완결시즌</button>`;
+    }
     extraHtml += `<button type="button" class="choice-pill ${state.form.friendRec ? 'active' : ''}" data-fextra="friendRec" style="${state.form.friendRec ? 'background:#DB2777;border-color:#DB2777;color:#FFFFFF;' : 'border-color:rgba(219,39,119,0.35);color:#BE185D;'}">💌 친구에게 추천하기</button>`;
     document.getElementById('fExtraPills').innerHTML = extraHtml;
     document.getElementById('fOstBox').classList.toggle('hidden', !(cat !== 'book' && cat !== 'comic' && state.form.ost));
@@ -4113,6 +4121,7 @@ ${JSON.stringify(summaryRecords)}`;
       perk: cat === 'movie' && state.form.perk,
       serialDone: cat === 'comic' && state.form.serialDone,
       owned: cat === 'comic' && state.form.owned,
+      seasonDone: cat === 'anime' && state.form.seasonDone,
       friendRec: !!state.form.friendRec,
       ostTitle: cat !== 'book' && cat !== 'comic' && state.form.ost ? document.getElementById('fOstTitle').value.trim() : '',
       ostUrl: cat !== 'book' && cat !== 'comic' && state.form.ost ? document.getElementById('fOstUrl').value.trim() : '',
@@ -4193,9 +4202,12 @@ ${JSON.stringify(summaryRecords)}`;
       ${tf.category === 'comic'
         ? `<button type="button" class="choice-pill ${tf.extra.serialDone ? 'active' : ''}" data-flt-extra="serialDone">🏁 연재완료</button>
            <button type="button" class="choice-pill ${tf.extra.owned ? 'active' : ''}" data-flt-extra="owned">📚 소장중</button>`
+        : tf.category === 'anime'
+        ? `<button type="button" class="choice-pill ${tf.extra.seasonDone ? 'active' : ''}" data-flt-extra="seasonDone">🏁 완결시즌</button>`
         : `<button type="button" class="choice-pill ${tf.extra.perk ? 'active' : ''}" data-flt-extra="perk">🖼️ 특전 보유</button>
            ${tf.category === 'all' ? `<button type="button" class="choice-pill ${tf.extra.serialDone ? 'active' : ''}" data-flt-extra="serialDone">🏁 연재완료</button>
-           <button type="button" class="choice-pill ${tf.extra.owned ? 'active' : ''}" data-flt-extra="owned">📚 소장중</button>` : ''}`
+           <button type="button" class="choice-pill ${tf.extra.owned ? 'active' : ''}" data-flt-extra="owned">📚 소장중</button>
+           <button type="button" class="choice-pill ${tf.extra.seasonDone ? 'active' : ''}" data-flt-extra="seasonDone">🏁 완결시즌</button>` : ''}`
       }
       <div style="flex-basis:100%;height:0;"></div>
       <button type="button" class="choice-pill ${tf.extra.noPoster ? 'active' : ''}" data-flt-extra="noPoster">📷 포스터 등록</button>
@@ -5885,7 +5897,7 @@ ${JSON.stringify(summaryRecords)}`;
     document.getElementById('resetFilterBtn').addEventListener('click', () => {
       state.tempFilter = {
         category: 'all', sort: 'latest', year: 'all', sentiment: 'all',
-        extra: { ost: false, filmAdapt: false, series: false, perk: false, serialDone: false, owned: false, noPoster: false }
+        extra: { ost: false, filmAdapt: false, series: false, perk: false, serialDone: false, owned: false, seasonDone: false, noPoster: false }
       };
       renderFilterModal();
     });
@@ -6328,4 +6340,4 @@ ${JSON.stringify(summaryRecords)}`;
   if (document.readyState !== 'loading') bootApp();
 })();
 // cache-sync v8
-// build-v49
+// build-v50
