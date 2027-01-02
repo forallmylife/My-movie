@@ -21,6 +21,7 @@
   const SHARE_DISABLED_KEY = 'hobby_archive_share_disabled_v1';
   const MY_FRIEND_CODE_KEY = 'hobby_archive_my_code_v1';
   const CLOUD_AUTH_STORAGE_KEY = 'hobby_archive_cloud_auth_v1';
+  const FAB_ONBOARDING_KEY = 'hobby_archive_fab_tooltip_seen_v1';
 
   const CATEGORIES = [
     { id: 'all', label: '전체' },
@@ -4746,6 +4747,29 @@ ${JSON.stringify(summaryRecords)}`;
     } catch (e) {}
   }
 
+  let fabTooltipTimer = null;
+  function dismissFabOnboardingTooltip() {
+    clearTimeout(fabTooltipTimer);
+    const tip = document.getElementById('fabOnboardingTooltip');
+    if (tip) tip.classList.remove('show');
+    try { localStorage.setItem(FAB_ONBOARDING_KEY, '1'); } catch (e) {}
+  }
+
+  function maybeShowFabOnboardingTooltip() {
+    if (!state.cloudUser || !state.cloudUser.userId) return;
+    try {
+      if (localStorage.getItem(FAB_ONBOARDING_KEY) === '1') return;
+    } catch (e) {}
+    const tip = document.getElementById('fabOnboardingTooltip');
+    if (!tip) return;
+    clearTimeout(fabTooltipTimer);
+    setTimeout(() => {
+      if (document.body.classList.contains('auth-locked')) return;
+      tip.classList.add('show');
+      fabTooltipTimer = setTimeout(dismissFabOnboardingTooltip, 4500);
+    }, 350);
+  }
+
   function enforceAuthGate() {
     const isLoggedIn = !!(state.cloudUser && state.cloudUser.userId);
     document.body.classList.toggle('auth-locked', !isLoggedIn);
@@ -4756,6 +4780,7 @@ ${JSON.stringify(summaryRecords)}`;
         accModal.classList.remove('hidden');
       } else {
         accModal.classList.add('hidden');
+        maybeShowFabOnboardingTooltip();
       }
     }
   }
@@ -5272,7 +5297,16 @@ ${JSON.stringify(summaryRecords)}`;
         applyDeviceMode('auto');
       }
     });
-    document.getElementById('openAddBtn').addEventListener('click', () => openRecordModal(null));
+    document.getElementById('openAddBtn').addEventListener('click', () => {
+      dismissFabOnboardingTooltip();
+      openRecordModal(null);
+    });
+    document.addEventListener('pointerdown', e => {
+      const tip = document.getElementById('fabOnboardingTooltip');
+      if (tip && tip.classList.contains('show') && !e.target.closest('#openAddBtn')) {
+        dismissFabOnboardingTooltip();
+      }
+    }, { passive: true });
     document.getElementById('openWishlistBtn').addEventListener('click', () => {
       state.wishlistCat = 'all';
       renderWishlistModal();
@@ -6343,4 +6377,4 @@ ${JSON.stringify(summaryRecords)}`;
   if (document.readyState !== 'loading') bootApp();
 })();
 // cache-sync v8
-// build-v51
+// build-v52
