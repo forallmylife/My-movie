@@ -672,6 +672,9 @@
     statsSubtab: 'awards',
     statsPeriod: 'all',
     trophyPage: 1,
+    collectionTab: 'ticket',
+    comicCertVariant: 1,
+    pendingDupRecord: null,
     category: 'all',
     status: 'all',
     search: '',
@@ -693,7 +696,7 @@
     deleteConfirmId: null,
     wishlistCat: 'all',
     wishlistSelected: new Set(),
-    scoreWeights: { my: 50, ext1: 25, ext2: 25 },
+    scoreWeights: { my: 70, ext1: 15, ext2: 15 },
     form: {
       category: 'movie',
       venue: 'CGV',
@@ -709,6 +712,10 @@
       poster: '',
       fallbackPoster: '',
       driveFileId: '',
+      tmdbId: null,
+      imdbId: '',
+      rawgSlug: '',
+      rawgId: null,
       comicMeta: null
     },
     tempFilter: null,
@@ -723,6 +730,7 @@
     friendsData: { requests: [], friends: [] },
     activeFriendId: null,
     friendBinderPage: 1,
+    friendCollectionTab: 'ticket',
     unfriendConfirmId: null,
     cloudUser: null,
     authMode: 'login',
@@ -744,7 +752,7 @@
   }
 
   function getScoreWeights() {
-    const w = state.scoreWeights || { my: 50, ext1: 25, ext2: 25 };
+    const w = state.scoreWeights || { my: 70, ext1: 15, ext2: 15 };
     return {
       my: Math.max(0, Number(w.my) || 0),
       ext1: Math.max(0, Number(w.ext1) || 0),
@@ -767,7 +775,7 @@
         }
       }
     } catch (e) {}
-    state.scoreWeights = { my: 50, ext1: 25, ext2: 25 };
+    state.scoreWeights = { my: 70, ext1: 15, ext2: 15 };
   }
 
   function saveScoreWeights() {
@@ -810,6 +818,76 @@
     }
     const weighted = entries.reduce((sum, item) => sum + item.val * (item.weight / totalW), 0);
     return Math.round(weighted);
+  }
+
+  /* ===== Q-10 LAYER 2 FAIR SCORE (Z-SCORE) & Q-11 TIE-BREAKER ===== */
+  const SENTIMENT_TIER_RANK = {
+    masterpiece: 5,
+    immersive: 4,
+    killing: 3,
+    mixed: 2,
+    avoid: 1
+  };
+
+  function buildCategoryScoreStats_(poolRecords) {
+    const byCat = {};
+    (poolRecords || []).forEach(r => {
+      if (!r || r.status !== 'done') return;
+      const sc = calcScore(r);
+      if (sc <= 0) return;
+      const c = r.category || 'movie';
+      if (!byCat[c]) byCat[c] = [];
+      byCat[c].push(sc);
+    });
+    const stats = {};
+    Object.keys(byCat).forEach(c => {
+      const vals = byCat[c];
+      if (vals.length < 3) {
+        stats[c] = { valid: false, count: vals.length };
+        return;
+      }
+      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const variance = vals.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / vals.length;
+      const std = Math.sqrt(variance);
+      stats[c] = { valid: std > 0.0001, count: vals.length, mean, std };
+    });
+    return stats;
+  }
+
+  function calcFairScore(rec, poolRecords, cachedStats) {
+    const base = calcScore(rec);
+    if (!rec || base <= 0) return base;
+    const statsMap = cachedStats || buildCategoryScoreStats_(poolRecords);
+    const st = statsMap[rec.category || 'movie'];
+    if (!st || !st.valid) return base;
+    const z = (base - st.mean) / st.std;
+    return Math.round(Math.min(100, Math.max(0, 50 + 15 * z)));
+  }
+
+  function compareWithTieBreaker_(a, b, scoreFn) {
+    const fn = typeof scoreFn === 'function' ? scoreFn : calcScore;
+    const scoreDiff = (fn(b) || 0) - (fn(a) || 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    const ratingDiff = (Number(b && b.myRating) || 0) - (Number(a && a.myRating) || 0);
+    if (ratingDiff !== 0) return ratingDiff;
+    const tierDiff = (SENTIMENT_TIER_RANK[b && b.sentiment] || 0) - (SENTIMENT_TIER_RANK[a && a.sentiment] || 0);
+    if (tierDiff !== 0) return tierDiff;
+    const dateA = String((a && (a.consumedDate || a.date)) || '');
+    const dateB = String((b && (b.consumedDate || b.date)) || '');
+    return dateB.localeCompare(dateA);
+  }
+
+  function getMonthlyPosterWinner_(monthItems, scopedPool, statsMap) {
+    if (!Array.isArray(monthItems) || !monthItems.length) return null;
+    return [...monthItems].sort((a, b) => {
+      const tie = compareWithTieBreaker_(a, b, r => calcFairScore(r, scopedPool, statsMap));
+      if (tie !== 0) return tie;
+      const doneDiff = Number(b.status === 'done') - Number(a.status === 'done');
+      if (doneDiff !== 0) return doneDiff;
+      const posterDiff = Number(Boolean((b.poster || '').trim())) - Number(Boolean((a.poster || '').trim()));
+      if (posterDiff !== 0) return posterDiff;
+      return String(b.consumedDate || b.date || '').localeCompare(String(a.consumedDate || a.date || ''));
+    })[0] || null;
   }
 
   function getPalette(rec) {
@@ -1080,7 +1158,7 @@
     const dirSign = state.sortDir === 'asc' ? 1 : -1;
     list.sort((a, b) => {
       if (state.sort === 'score') {
-        return (calcScore(a) - calcScore(b)) * dirSign;
+        return compareWithTieBreaker_(b, a, calcScore) * dirSign;
       }
       if (state.sort === 'title') {
         return (a.title || '').localeCompare(b.title || '', 'ko') * dirSign;
@@ -1278,9 +1356,64 @@
     return `${prefix} ${raw.replace(/-/g, '.')}`;
   }
 
-  /* ===== CHALLENGE STAMPBOOK ENGINE ===== */
+  /* ===== CHALLENGE STAMPBOOK ENGINE (Q-13 & Q-14) ===== */
   function normalizeTitleKey(str) {
-    return String(str || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+    return String(str || '')
+      .toLowerCase()
+      .replace(/파트\s*/g, '')
+      .replace(/part\s*/g, '')
+      .replace(/[:\-–—·/(),.'’"!?\[\]]/g, ' ')
+      .replace(/ iii /g, '3')
+      .replace(/ ii /g, '2')
+      .replace(/ i /g, '1')
+      .replace(/[^a-z0-9가-힣]/g, '');
+  }
+
+  const BUILTIN_TITLE_ALIASES = {
+    '듄': ['듄1', '듄파트1', 'dune', 'dune1', 'dunepart1'],
+    '듄2': ['듄파트2', 'duneparttwo', 'dune2', 'dunepart2'],
+    '듄메시아': ['듄3', '듄파트3', 'dunemessiah', 'dune3', 'dunepart3']
+  };
+
+  function expandTitleKeys_(rawTitle, extraAliases) {
+    const set = new Set();
+    const list = [rawTitle, ...(Array.isArray(extraAliases) ? extraAliases : [])];
+    list.forEach(t => {
+      const k = normalizeTitleKey(t);
+      if (!k) return;
+      set.add(k);
+      if (BUILTIN_TITLE_ALIASES[k]) {
+        BUILTIN_TITLE_ALIASES[k].forEach(al => set.add(normalizeTitleKey(al)));
+      }
+    });
+    return Array.from(set);
+  }
+
+  function findDuplicateRecord_(cat, title, extIds) {
+    const ids = extIds || {};
+    const targetKeys = new Set(expandTitleKeys_(title, []));
+    for (const r of (state.records || [])) {
+      if (!r || r.category !== cat) continue;
+      if (ids.tmdbId && r.tmdbId && String(ids.tmdbId) === String(r.tmdbId)) return r;
+      if (ids.imdbId && r.imdbId && String(ids.imdbId) === String(r.imdbId)) return r;
+      if (ids.rawgSlug && r.rawgSlug && String(ids.rawgSlug) === String(r.rawgSlug)) return r;
+      if (ids.isbn && r.comicMeta && r.comicMeta.isbn && String(ids.isbn) === String(r.comicMeta.isbn)) return r;
+      const rKeys = expandTitleKeys_(r.title, []);
+      if (rKeys.some(k => targetKeys.has(k))) return r;
+    }
+    return null;
+  }
+
+  function resolveCollectionTab_(ch) {
+    if (ch && ['ticket', 'comic', 'gamechip'].includes(ch.collectionTab)) {
+      return ch.collectionTab;
+    }
+    const cat = String((ch && ch.category) || '').trim();
+    if (cat === '게임' || cat === 'game') return 'gamechip';
+    if (cat === '애니' || cat === '애니메이션' || cat === 'anime' || cat === '코믹스' || cat === '만화' || cat === 'comic') {
+      return 'comic';
+    }
+    return 'ticket';
   }
 
   function normalizeChallengeItem(raw) {
@@ -1288,7 +1421,11 @@
     return {
       title: (raw && raw.title) || '',
       year: raw && raw.year ? String(raw.year) : '',
-      aliases: Array.isArray(raw && raw.aliases) ? raw.aliases : []
+      aliases: Array.isArray(raw && raw.aliases) ? raw.aliases : [],
+      tmdbId: raw && raw.tmdbId ? String(raw.tmdbId) : '',
+      imdbId: raw && raw.imdbId ? String(raw.imdbId) : '',
+      isbn: raw && raw.isbn ? String(raw.isbn) : '',
+      rawgSlug: raw && raw.rawgSlug ? String(raw.rawgSlug) : ''
     };
   }
 
@@ -1327,32 +1464,85 @@
 
   function evaluateStampbookChallenges(celebrateNew) {
     const recordByKey = new Map();
+    const recordByExtId = new Map();
     const statusRank = st => (st === 'done' ? 4 : st === 'drop' ? 3 : st === 'in_progress' ? 2 : st === 'wish' ? 1 : 0);
+
     state.records.forEach(r => {
-      const key = normalizeTitleKey(r.title);
-      if (!key) return;
-      const prev = recordByKey.get(key);
-      if (!prev || statusRank(r.status) > statusRank(prev.status)) {
-        recordByKey.set(key, r);
+      if (r.tmdbId) {
+        const k = `tmdb:${r.tmdbId}`;
+        const p = recordByExtId.get(k);
+        if (!p || statusRank(r.status) > statusRank(p.status)) recordByExtId.set(k, r);
+      }
+      if (r.imdbId) {
+        const k = `imdb:${r.imdbId}`;
+        const p = recordByExtId.get(k);
+        if (!p || statusRank(r.status) > statusRank(p.status)) recordByExtId.set(k, r);
+      }
+      if (r.rawgSlug) {
+        const k = `rawg:${r.rawgSlug}`;
+        const p = recordByExtId.get(k);
+        if (!p || statusRank(r.status) > statusRank(p.status)) recordByExtId.set(k, r);
+      }
+      if (r.comicMeta && r.comicMeta.isbn) {
+        const k = `isbn:${r.comicMeta.isbn}`;
+        const p = recordByExtId.get(k);
+        if (!p || statusRank(r.status) > statusRank(p.status)) recordByExtId.set(k, r);
+      }
+      expandTitleKeys_(r.title, []).forEach(key => {
+        if (!key) return;
+        const prev = recordByKey.get(key);
+        if (!prev || statusRank(r.status) > statusRank(prev.status)) {
+          recordByKey.set(key, r);
+        }
+      });
+    });
+
+    const combinedRaw = [
+      ...state.challengeCatalog.official.map(c => ({ ...c, isHidden: !!c.isHidden })),
+      ...state.challengeCatalog.hidden.map(c => ({ ...c, isHidden: true }))
+    ];
+
+    const tabBuckets = { ticket: [], comic: [], gamechip: [] };
+    combinedRaw.forEach(ch => {
+      const tab = resolveCollectionTab_(ch);
+      if (tab === 'ticket' && tabBuckets.ticket.length < 150) {
+        tabBuckets.ticket.push({ ...ch, collectionTab: 'ticket', catalogNo: tabBuckets.ticket.length + 1 });
+      } else if (tab === 'comic' && tabBuckets.comic.length < 50) {
+        tabBuckets.comic.push({ ...ch, collectionTab: 'comic', catalogNo: tabBuckets.comic.length + 1 });
+      } else if (tab === 'gamechip' && tabBuckets.gamechip.length < 25) {
+        tabBuckets.gamechip.push({ ...ch, collectionTab: 'gamechip', catalogNo: tabBuckets.gamechip.length + 1 });
       }
     });
 
     const rawList = [
-      ...state.challengeCatalog.official.slice(0, 300).map((c, idx) => ({ ...c, isHidden: false, catalogNo: idx + 1 })),
-      ...state.challengeCatalog.hidden.slice(0, 50).map((c, idx) => ({ ...c, isHidden: true, catalogNo: idx + 1 }))
+      ...tabBuckets.ticket,
+      ...tabBuckets.comic,
+      ...tabBuckets.gamechip
     ];
 
     const evaluated = rawList.map(ch => {
       const items = (ch.items || []).map(normalizeChallengeItem);
+      const usedRecordIds = new Set();
       const slots = items.map(it => {
-        const candidateKeys = [it.title, ...(it.aliases || [])].map(normalizeTitleKey).filter(Boolean);
         let matched = null;
-        for (const ck of candidateKeys) {
-          const hit = recordByKey.get(ck);
-          if (hit && (!matched || statusRank(hit.status) > statusRank(matched.status))) {
-            matched = hit;
+        if (it.tmdbId && recordByExtId.has(`tmdb:${it.tmdbId}`)) matched = recordByExtId.get(`tmdb:${it.tmdbId}`);
+        else if (it.imdbId && recordByExtId.has(`imdb:${it.imdbId}`)) matched = recordByExtId.get(`imdb:${it.imdbId}`);
+        else if (it.rawgSlug && recordByExtId.has(`rawg:${it.rawgSlug}`)) matched = recordByExtId.get(`rawg:${it.rawgSlug}`);
+        else if (it.isbn && recordByExtId.has(`isbn:${it.isbn}`)) matched = recordByExtId.get(`isbn:${it.isbn}`);
+
+        if (!matched) {
+          const candidateKeys = expandTitleKeys_(it.title, it.aliases);
+          for (const ck of candidateKeys) {
+            const hit = recordByKey.get(ck);
+            if (hit && !usedRecordIds.has(hit.id)) {
+              if (!matched || statusRank(hit.status) > statusRank(matched.status)) {
+                matched = hit;
+              }
+            }
           }
         }
+        if (matched && matched.id) usedRecordIds.add(matched.id);
+
         return {
           title: it.title,
           year: it.year,
@@ -1371,7 +1561,7 @@
       const collectedRecords = slots.filter(s => s.collected && s.record).map(s => s.record);
       const scores = collectedRecords.map(r => calcScore(r)).filter(v => v > 0);
       const avgScore = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
-      const topRecord = [...collectedRecords].sort((a, b) => calcScore(b) - calcScore(a))[0] || null;
+      const topRecord = [...collectedRecords].sort((a, b) => compareWithTieBreaker_(a, b, calcScore))[0] || null;
       const latestDate = collectedRecords
         .map(r => r.date || '')
         .filter(Boolean)
@@ -1379,11 +1569,12 @@
 
       return {
         id: ch.id,
+        collectionTab: ch.collectionTab || 'ticket',
         catalogNo: ch.catalogNo || 1,
-        emoji: ch.emoji || (ch.isHidden ? '🗝️' : '🎬'),
+        emoji: ch.emoji || (ch.collectionTab === 'gamechip' ? '🎮' : (ch.collectionTab === 'comic' ? '📚' : '🎬')),
         title: ch.title,
-        category: ch.category || (ch.isHidden ? '히든' : '영화'),
-        isHidden: ch.isHidden,
+        category: ch.category || '영화',
+        isHidden: !!ch.isHidden,
         badge,
         slots,
         collectedCount,
@@ -1408,7 +1599,7 @@
     });
 
     if (newlyCompleted) {
-      showToast(`🎉 [${newlyCompleted.badge}] 완주! 오리지널 티켓이 발급되었습니다.`);
+      showToast(`🎉 [${newlyCompleted.badge}] 완주! 수집품이 발급되었습니다.`);
       openCertModal(newlyCompleted, newlyCompleted.catalogNo || 1);
     }
 
@@ -2417,8 +2608,15 @@
     setTicketFlipped(false);
 
     renderTicketBack(challenge, state.currentCertSerial);
-    const preferredVariant = getSavedTicketVariant(challenge.id);
+    const isComicTab = challenge && challenge.collectionTab === 'comic';
+    const preferredVariant = isComicTab
+      ? (Number(state.comicCertVariant) === 2 ? 2 : 1)
+      : getSavedTicketVariant(challenge.id);
     applyTicketVariantView(challenge, state.currentCertSerial, preferredVariant);
+    const flipScene = document.getElementById('ticketFlipScene');
+    if (flipScene) {
+      flipScene.classList.toggle('holo-v2', isComicTab && preferredVariant === 2);
+    }
 
     openModal('certModal');
   }
@@ -2494,7 +2692,7 @@
       const plaquesHtml = cats.map(c => {
         const best = scoped
           .filter(r => r.category === c.id && calcScore(r) > 0)
-          .sort((a, b) => calcScore(b) - calcScore(a))[0];
+          .sort((a, b) => compareWithTieBreaker_(a, b, calcScore))[0];
 
         if (!best) {
           return `
@@ -2526,12 +2724,12 @@
       }).join('');
 
       const showYearBadge = ['all', '2000s', '2010s', '2020s'].includes(state.statsPeriod);
+      const fairStatsMap = buildCategoryScoreStats_(scoped);
       const monthsHtml = Array.from({ length: 12 }, (_, idx) => {
         const m = idx + 1;
         const mm = String(m).padStart(2, '0');
-        const monthBest = scoped
-          .filter(r => r.category !== 'game' && getScopedDate(r).slice(5, 7) === mm)
-          .sort((a, b) => calcScore(b) - calcScore(a))[0];
+        const monthItems = scoped.filter(r => r.category !== 'game' && getScopedDate(r).slice(5, 7) === mm);
+        const monthBest = getMonthlyPosterWinner_(monthItems, scoped, fairStatsMap);
 
         if (!monthBest) {
           return `
@@ -2569,6 +2767,7 @@
       const basisBadge = state.statsPeriod === 'this_year'
         ? '본 날짜 기준'
         : (getStatsDateBasis() === 'release' ? '개봉·발매일 기준' : '본 날짜 기준');
+      const wNow = getScoreWeights();
 
       container.innerHTML = `
         <div class="period-bar">${periodPillsHtml}</div>
@@ -2582,7 +2781,16 @@
               <span>📅 ${periodText}</span>
               <span class="section-basis-note">(${basisBadge})</span>
             </span>
-            <span class="section-basis-note">게임 제외</span>
+            <span class="section-basis-note" style="display:inline-flex;align-items:center;">
+              <span>게임 제외</span>
+              <button type="button" id="monthlyScoreInfoBtn" class="info-chip-btn" aria-label="점수 계산법 안내" title="점수 계산법 안내">i</button>
+            </span>
+            <div id="monthlyScoreInfoPopover" class="score-info-popover hidden" role="dialog" aria-label="점수 계산법 안내">
+              <div class="score-info-popover-title">⚖️ 점수 계산 & 선정 기준</div>
+              <div>• <b>기본 점수:</b> 내 평점 ${wNow.my}% + 외부점수 ${wNow.ext1 + wNow.ext2}% (미입력 시 존재하는 항목끼리 자동 재분배)</div>
+              <div>• <b>월별 포스터 보정:</b> 분야별 점수 편차를 줄이는 Z-Score 환산 적용 (3편 미만 분야는 기본 점수 유지)</div>
+              <div>• <b>동점 기준:</b> 점수 → 내 평점 → 감상 평가 등급 → 최신 날짜(완주·포스터 보유 우선)</div>
+            </div>
           </div>
           <div class="month-grid">${monthsHtml}</div>
         </div>
@@ -2669,105 +2877,171 @@
       prewarmNewCreatorsAi();
     } else {
       const allEvaluated = evaluateStampbookChallenges(false);
-      const officialList = allEvaluated.filter(c => !c.isHidden).slice(0, 300);
-      const hiddenList = allEvaluated.filter(c => c.isHidden).slice(0, 50);
+      const ticketList = allEvaluated.filter(c => c.collectionTab === 'ticket').slice(0, 150);
+      const comicList = allEvaluated.filter(c => c.collectionTab === 'comic').slice(0, 50);
+      const gamechipList = allEvaluated.filter(c => c.collectionTab === 'gamechip').slice(0, 25);
 
-      const officialCompleted = officialList.filter(c => c.isComplete).length;
-      const hiddenCompleted = hiddenList.filter(c => c.isComplete).length;
+      const ticketDone = ticketList.filter(c => c.isComplete).length;
+      const comicDone = comicList.filter(c => c.isComplete).length;
+      const gamechipDone = gamechipList.filter(c => c.isComplete).length;
+      const totalDone = ticketDone + comicDone + gamechipDone;
 
-      const totalPages = 7;
-      const perPage = 50;
-      const curPage = Math.min(totalPages, Math.max(1, Number(state.trophyPage) || 1));
-      const isHiddenPage = curPage === 7;
-
-      const pageSlots = [];
-      if (!isHiddenPage) {
-        const baseIdx = (curPage - 1) * perPage;
-        for (let i = 0; i < perPage; i++) {
-          const num = baseIdx + i + 1;
-          pageSlots.push({
-            codeLabel: String(num).padStart(3, '0'),
-            isHidden: false,
-            serialNo: num,
-            challenge: officialList[num - 1] || null
-          });
+      const activeTab = ['ticket', 'comic', 'gamechip'].includes(state.collectionTab) ? state.collectionTab : 'ticket';
+      const tabMetaMap = {
+        ticket: {
+          title: '오리지날티켓',
+          combo: '영화 / 드라마',
+          totalSlots: 150,
+          perPage: 25,
+          pages: 6,
+          list: ticketList,
+          done: ticketDone,
+          prefix: ''
+        },
+        comic: {
+          title: '만화책 / 특전',
+          combo: '애니 / 코믹스',
+          totalSlots: 50,
+          perPage: 25,
+          pages: 2,
+          list: comicList,
+          done: comicDone,
+          prefix: 'C.'
+        },
+        gamechip: {
+          title: '게임칩',
+          combo: '게임 단독',
+          totalSlots: 25,
+          perPage: 25,
+          pages: 1,
+          list: gamechipList,
+          done: gamechipDone,
+          prefix: 'G.'
         }
-      } else {
-        for (let h = 0; h < 50; h++) {
-          const num = h + 1;
-          pageSlots.push({
-            codeLabel: `H.${String(num).padStart(2, '0')}`,
-            isHidden: true,
-            serialNo: num,
-            challenge: hiddenList[h] || null
-          });
-        }
-      }
+      };
+
+      const meta = tabMetaMap[activeTab];
+      const curPage = Math.min(meta.pages, Math.max(1, Number(state.trophyPage) || 1));
+      const isHoloComic = activeTab === 'comic' && Number(state.comicCertVariant) === 2;
 
       const headerHtml = `
         <div class="trophy-header-bar">
           <div class="trophy-header-left">
             <span>🎟️</span>
-            <span>공식 ${officialCompleted}/300 · 히든 ${hiddenCompleted}/50</span>
+            <span>전체 수집 ${totalDone}/225 · ${meta.title} ${meta.done}/${meta.totalSlots}</span>
           </div>
-          <span class="trophy-header-hint">수집 티켓 터치 시 확대</span>
+          <span class="trophy-header-hint">${meta.pages > 1 ? '좌우 스와이프 전환' : '5×5 컬렉션'}</span>
         </div>
       `;
 
-      const pagerHtml = `
-        <div class="ticket-binder-pager" role="tablist" aria-label="티켓 컬렉션 페이지">
-          ${Array.from({ length: 6 }, (_, idx) => {
-            const p = idx + 1;
-            return `<button type="button" class="binder-page-btn ${curPage === p ? 'active' : ''}" data-trophy-page="${p}">${p}P</button>`;
-          }).join('')}
-          <button type="button" class="binder-page-btn hidden-tab ${isHiddenPage ? 'active' : ''}" data-trophy-page="7">히든</button>
+      const startNo = (curPage - 1) * meta.perPage + 1;
+      const endNo = curPage * meta.perPage;
+      const padLen = meta.totalSlots >= 100 ? 3 : 2;
+      const rangeLabel = `${meta.prefix}${String(startNo).padStart(padLen, '0')} ~ ${meta.prefix}${String(endNo).padStart(padLen, '0')} (${curPage}/${meta.pages}P)`;
+
+      const comicVerHtml = activeTab === 'comic' ? `
+        <div class="comic-ver-switch" role="group" aria-label="만화책 특전 버전">
+          <button type="button" class="comic-ver-btn ${!isHoloComic ? 'active' : ''}" data-comic-ver="1">v1 만화책</button>
+          <button type="button" class="comic-ver-btn ${isHoloComic ? 'active' : ''}" data-comic-ver="2">v2 홀로그램</button>
         </div>
-      `;
+      ` : `<span style="font-size:11px;font-weight:700;color:var(--text-muted);">${meta.combo}</span>`;
 
-      const rangeLabel = isHiddenPage
-        ? 'HIDDEN.01 ~ HIDDEN.50'
-        : `NO. ${String((curPage - 1) * perPage + 1).padStart(3, '0')} ~ ${String(curPage * perPage).padStart(3, '0')}`;
-
-      const slotsHtml = pageSlots.map(slot => {
-        const ch = slot.challenge;
-        if (ch && ch.isComplete) {
-          const serial = ch.catalogNo || slot.serialNo;
+      const pagesHtml = Array.from({ length: meta.pages }, (_, pIdx) => {
+        const baseIdx = pIdx * meta.perPage;
+        const pageSlotsHtml = Array.from({ length: meta.perPage }, (_, i) => {
+          const num = baseIdx + i + 1;
+          const codeLabel = `${meta.prefix}${String(num).padStart(padLen, '0')}`;
+          const ch = meta.list[num - 1] || null;
+          if (ch && ch.isComplete) {
+            const serial = ch.catalogNo || num;
+            return `
+              <button type="button"
+                class="mini-ticket-slot collected ${isHoloComic ? 'holo-card-badge' : ''}"
+                data-trophy-cert="${escapeHtml(ch.id)}"
+                data-trophy-serial="${serial}"
+                title="[${escapeHtml(ch.badge)}] ${escapeHtml(ch.title)}">
+                <img class="mini-ticket-full-img" data-mini-ticket-ch="${escapeHtml(ch.id)}" data-mini-ticket-serial="${serial}" alt="[${escapeHtml(ch.badge)}]" />
+              </button>
+            `;
+          }
+          const lockedHint = !ch
+            ? `${meta.title} ${codeLabel} · 리스트 준비중`
+            : `${ch.title} (${ch.collectedCount}/${ch.totalCount})`;
           return `
             <button type="button"
-              class="mini-ticket-slot collected ${slot.isHidden ? 'hidden-ticket' : ''}"
-              data-trophy-cert="${escapeHtml(ch.id)}"
-              data-trophy-serial="${serial}"
-              title="[${escapeHtml(ch.badge)}] ${escapeHtml(ch.title)}">
-              <img class="mini-ticket-full-img" data-mini-ticket-ch="${escapeHtml(ch.id)}" data-mini-ticket-serial="${serial}" alt="[${escapeHtml(ch.badge)}]" />
+              class="mini-ticket-slot empty"
+              data-empty-slot-hint="${escapeHtml(lockedHint)}"
+              title="${escapeHtml(lockedHint)}">
+              <span class="mini-ticket-num">${codeLabel}</span>
+              <span class="mini-ticket-perf"></span>
             </button>
           `;
-        }
-
-        const lockedHint = !ch
-          ? `슬롯 ${slot.codeLabel} · 미등록`
-          : (slot.isHidden ? '히든 챌린지 · 조건 달성 시 해금' : `${ch.title} (${ch.collectedCount}/${ch.totalCount})`);
-
-        return `
-          <button type="button"
-            class="mini-ticket-slot empty"
-            data-empty-slot-hint="${escapeHtml(lockedHint)}"
-            title="${escapeHtml(lockedHint)}">
-            <span class="mini-ticket-num">${slot.codeLabel}</span>
-            <span class="mini-ticket-perf"></span>
-          </button>
-        `;
+        }).join('');
+        return `<div class="collection-page-grid tab-${activeTab}" data-page-idx="${pIdx + 1}">${pageSlotsHtml}</div>`;
       }).join('');
+
+      const dotsHtml = meta.pages > 1 ? `
+        <div class="collection-dots-row" id="collectionDotsRow">
+          ${Array.from({ length: meta.pages }, (_, idx) => `<span class="collection-dot ${curPage === idx + 1 ? 'active' : ''}"></span>`).join('')}
+        </div>
+      ` : '';
+
+      const bottomTabsHtml = `
+        <div class="collection-bottom-tabs" role="tablist" aria-label="수집품 카테고리">
+          <button type="button" class="collection-tab-btn ${activeTab === 'ticket' ? 'active' : ''}" data-collection-tab="ticket">
+            <span>🎟️ 오리지날티켓</span>
+            <span class="collection-tab-sub">${ticketDone}/150 · 영화/드라마</span>
+          </button>
+          <button type="button" class="collection-tab-btn ${activeTab === 'comic' ? 'active' : ''}" data-collection-tab="comic">
+            <span>📚 만화책 / 특전</span>
+            <span class="collection-tab-sub">${comicDone}/50 · 애니/코믹스</span>
+          </button>
+          <button type="button" class="collection-tab-btn ${activeTab === 'gamechip' ? 'active' : ''}" data-collection-tab="gamechip">
+            <span>🎮 게임칩</span>
+            <span class="collection-tab-sub">${gamechipDone}/25 · 게임</span>
+          </button>
+        </div>
+      `;
 
       container.innerHTML = `
         ${headerHtml}
-        ${pagerHtml}
         <div class="ticket-binder-sheet">
-          <div class="binder-sheet-meta">
-            <span class="binder-sheet-range">${rangeLabel}</span>
+          <div class="binder-sheet-meta" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span id="collectionRangeLabel" class="binder-sheet-range">${rangeLabel}</span>
+            ${comicVerHtml}
           </div>
-          <div class="ticket-binder-grid">${slotsHtml}</div>
+          <div id="collectionSwipePager" class="collection-swipe-pager" data-pages="${meta.pages}" data-per-page="${meta.perPage}" data-prefix="${meta.prefix}" data-pad="${padLen}">
+            ${pagesHtml}
+          </div>
+          ${dotsHtml}
         </div>
+        ${bottomTabsHtml}
       `;
+
+      const pagerEl = document.getElementById('collectionSwipePager');
+      if (pagerEl) {
+        if (curPage > 1) {
+          pagerEl.scrollLeft = (curPage - 1) * pagerEl.clientWidth;
+        }
+        let scrollRaf = 0;
+        pagerEl.addEventListener('scroll', () => {
+          cancelAnimationFrame(scrollRaf);
+          scrollRaf = requestAnimationFrame(() => {
+            const w = pagerEl.clientWidth || 1;
+            const pg = Math.min(meta.pages, Math.max(1, Math.round(pagerEl.scrollLeft / w) + 1));
+            if (state.trophyPage !== pg) {
+              state.trophyPage = pg;
+              const sNo = (pg - 1) * meta.perPage + 1;
+              const eNo = pg * meta.perPage;
+              const lbl = document.getElementById('collectionRangeLabel');
+              if (lbl) lbl.textContent = `${meta.prefix}${String(sNo).padStart(padLen, '0')} ~ ${meta.prefix}${String(eNo).padStart(padLen, '0')} (${pg}/${meta.pages}P)`;
+              document.querySelectorAll('#collectionDotsRow .collection-dot').forEach((d, i) => {
+                d.classList.toggle('active', i + 1 === pg);
+              });
+            }
+          });
+        }, { passive: true });
+      }
 
       hydrateMiniTicketThumbnails();
     }
@@ -3825,6 +4099,10 @@ ${JSON.stringify(summaryRecords)}`;
     }
     state.form.fallbackPoster = item.coverUrl || item.poster || '';
     state.form.driveFileId = item.driveFileId || '';
+    state.form.tmdbId = item.tmdbId || null;
+    state.form.imdbId = item.imdbId || '';
+    state.form.rawgSlug = item.rawgSlug || '';
+    state.form.rawgId = item.rawgId || null;
     const statusMsg = cat === 'comic'
       ? (item.source === 'db'
         ? `✓ Comics_DB '${item.title}' 표지·작가 적용 완료`
@@ -3916,6 +4194,10 @@ ${JSON.stringify(summaryRecords)}`;
     state.form.friendRec = rec ? !!rec.friendRec : false;
     state.form.fallbackPoster = rec ? (rec.fallbackPoster || '') : '';
     state.form.driveFileId = rec ? (rec.driveFileId || '') : '';
+    state.form.tmdbId = rec ? (rec.tmdbId || null) : null;
+    state.form.imdbId = rec ? (rec.imdbId || '') : '';
+    state.form.rawgSlug = rec ? (rec.rawgSlug || '') : '';
+    state.form.rawgId = rec ? (rec.rawgId || null) : null;
     state.form.comicMeta = rec ? (rec.comicMeta || null) : null;
 
     const knownVenues = [...THEATERS, ...OTTS, ...GAME_PLATFORMS, ...BOOK_PLATFORMS, ...COMIC_PLATFORMS];
@@ -4146,7 +4428,25 @@ ${JSON.stringify(summaryRecords)}`;
     }
   }
 
-  function saveRecordFromForm() {
+  function commitSavedRecord_(data, existing) {
+    if (existing) {
+      const idx = state.records.findIndex(r => r.id === existing.id);
+      state.records[idx] = data;
+      miniTicketThumbCache.clear();
+      showToast('기록이 수정되었습니다.');
+    } else {
+      state.records.unshift(data);
+      showToast(`저장 완료! [${data.theme}]에 자동 분류됨`);
+    }
+    saveRecords();
+    syncRecordMediaToBackend(data);
+    closeModal('recordModal');
+    evaluateStampbookChallenges(true);
+    prewarmNewCreatorsAi();
+    renderAll();
+  }
+
+  function saveRecordFromForm(forceDuplicate) {
     const title = document.getElementById('fTitle').value.trim();
     const review = document.getElementById('fReview').value.trim();
     if (!title) { showToast('작품 제목을 입력해 주세요.'); return; }
@@ -4183,6 +4483,10 @@ ${JSON.stringify(summaryRecords)}`;
       creator: document.getElementById('fCreator').value.trim(),
       publisher: cat === 'comic' ? ((comicMeta && comicMeta.publisher) || (existing ? existing.publisher : '') || '') : '',
       comicMeta,
+      tmdbId: state.form.tmdbId || (existing ? existing.tmdbId : null) || null,
+      imdbId: state.form.imdbId || (existing ? existing.imdbId : '') || '',
+      rawgSlug: state.form.rawgSlug || (existing ? existing.rawgSlug : '') || '',
+      rawgId: state.form.rawgId || (existing ? existing.rawgId : null) || null,
       date: document.getElementById('fDate').value || getLocalTodayKey(),
       consumedDate: document.getElementById('fConsumedDate').value || document.getElementById('fDate').value || getLocalTodayKey(),
       playtime: cat === 'game' && document.getElementById('fPlaytime').value !== '' ? Number(document.getElementById('fPlaytime').value) : 0,
@@ -4216,21 +4520,26 @@ ${JSON.stringify(summaryRecords)}`;
     };
     data.theme = classifyTheme(data);
 
-    if (existing) {
-      const idx = state.records.findIndex(r => r.id === existing.id);
-      state.records[idx] = data;
-      miniTicketThumbCache.clear();
-      showToast('기록이 수정되었습니다.');
-    } else {
-      state.records.unshift(data);
-      showToast(`저장 완료! [${data.theme}]에 자동 분류됨`);
+    if (!existing && !forceDuplicate) {
+      const dup = findDuplicateRecord_(cat, title, {
+        tmdbId: data.tmdbId,
+        imdbId: data.imdbId,
+        rawgSlug: data.rawgSlug,
+        isbn: comicMeta && comicMeta.isbn
+      });
+      if (dup) {
+        state.pendingDupRecord = data;
+        const bodyEl = document.getElementById('dupConfirmBody');
+        if (bodyEl) {
+          const dDate = (dup.consumedDate || dup.date || '').replace(/-/g, '.');
+          bodyEl.innerHTML = `이미 <b>[${escapeHtml(dup.title)}]</b> 기록이 있어요 (${escapeHtml(getStatusLabel(dup))}${dDate ? ` · ${escapeHtml(dDate)}` : ''}).<br/>실수로 중복 등록하는 게 아니라면 <b>그래도 추가</b>를 눌러주세요.`;
+        }
+        openModal('dupConfirmModal');
+        return;
+      }
     }
-    saveRecords();
-    syncRecordMediaToBackend(data);
-    closeModal('recordModal');
-    evaluateStampbookChallenges(true);
-    prewarmNewCreatorsAi();
-    renderAll();
+
+    commitSavedRecord_(data, existing);
   }
 
   /* ===== FILTER MODAL (Q-7) ===== */
@@ -4704,21 +5013,21 @@ ${JSON.stringify(summaryRecords)}`;
 
   /* ===== HEADER TIER TICKET (50 STEP) & HIDDEN KEY (10 STEP) BADGES ===== */
   function getOfficialTier(count) {
-    if (count >= 300) return { key: 'master', name: '마스터', color: '#EAB308', accent: '#FEF08A', crown: true };
-    if (count >= 250) return { key: 'platinum', name: '플래티넘', color: '#A78BFA', accent: '#DDD6FE', crown: false };
-    if (count >= 200) return { key: 'diamond', name: '다이아', color: '#38BDF8', accent: '#BAE6FD', crown: false };
-    if (count >= 150) return { key: 'gold', name: '골드', color: '#F59E0B', accent: '#FDE68A', crown: false };
-    if (count >= 100) return { key: 'silver', name: '실버', color: '#94A3B8', accent: '#E2E8F0', crown: false };
-    if (count >= 50) return { key: 'bronze', name: '브론즈', color: '#C87D55', accent: '#EBC5AE', crown: false };
+    if (count >= 225) return { key: 'master', name: '마스터', color: '#EAB308', accent: '#FEF08A', crown: true };
+    if (count >= 180) return { key: 'platinum', name: '플래티넘', color: '#A78BFA', accent: '#DDD6FE', crown: false };
+    if (count >= 135) return { key: 'diamond', name: '다이아', color: '#38BDF8', accent: '#BAE6FD', crown: false };
+    if (count >= 90) return { key: 'gold', name: '골드', color: '#F59E0B', accent: '#FDE68A', crown: false };
+    if (count >= 45) return { key: 'silver', name: '실버', color: '#94A3B8', accent: '#E2E8F0', crown: false };
+    if (count >= 20) return { key: 'bronze', name: '브론즈', color: '#C87D55', accent: '#EBC5AE', crown: false };
     return null;
   }
 
   function getHiddenTier(count) {
-    if (count >= 50) return { key: 'master', name: '마스터', color: '#EAB308', sparkle: true };
-    if (count >= 40) return { key: 'diamond', name: '다이아', color: '#38BDF8', sparkle: false };
-    if (count >= 30) return { key: 'gold', name: '골드', color: '#F59E0B', sparkle: false };
-    if (count >= 20) return { key: 'silver', name: '실버', color: '#94A3B8', sparkle: false };
-    if (count >= 10) return { key: 'bronze', name: '브론즈', color: '#C87D55', sparkle: false };
+    if (count >= 25) return { key: 'master', name: '마스터', color: '#EAB308', sparkle: true };
+    if (count >= 20) return { key: 'diamond', name: '다이아', color: '#38BDF8', sparkle: false };
+    if (count >= 15) return { key: 'gold', name: '골드', color: '#F59E0B', sparkle: false };
+    if (count >= 10) return { key: 'silver', name: '실버', color: '#94A3B8', sparkle: false };
+    if (count >= 5) return { key: 'bronze', name: '브론즈', color: '#C87D55', sparkle: false };
     return null;
   }
 
@@ -4867,7 +5176,7 @@ ${JSON.stringify(summaryRecords)}`;
     ];
     const awards = catLabels.map(c => {
       const best = done.filter(r => r.category === c.id && calcScore(r) > 0)
-        .sort((a, b) => calcScore(b) - calcScore(a))[0];
+        .sort((a, b) => compareWithTieBreaker_(a, b, calcScore))[0];
       if (!best) return null;
       return {
         cat: c.id,
@@ -5374,61 +5683,73 @@ ${JSON.stringify(summaryRecords)}`;
 
     const allCh = evaluateStampbookChallenges(false);
     const completedSet = new Set(f.completedChallengeIds || []);
-    const officialList = allCh.filter(c => !c.isHidden).slice(0, 300);
-    const hiddenList = allCh.filter(c => c.isHidden).slice(0, 50);
+    const ticketList = allCh.filter(c => c.collectionTab === 'ticket').slice(0, 150);
+    const comicList = allCh.filter(c => c.collectionTab === 'comic').slice(0, 50);
+    const gamechipList = allCh.filter(c => c.collectionTab === 'gamechip').slice(0, 25);
 
-    const officialDone = officialList.filter(c => completedSet.has(c.id)).length;
-    const hiddenDone = hiddenList.filter(c => completedSet.has(c.id)).length;
+    const ticketDone = ticketList.filter(c => completedSet.has(c.id)).length;
+    const comicDone = comicList.filter(c => completedSet.has(c.id)).length;
+    const gamechipDone = gamechipList.filter(c => completedSet.has(c.id)).length;
+    const totalDone = ticketDone + comicDone + gamechipDone;
 
-    const curPage = Math.min(7, Math.max(1, Number(state.friendBinderPage) || 1));
-    const isHiddenPage = curPage === 7;
-    const perPage = 50;
+    const activeTab = ['ticket', 'comic', 'gamechip'].includes(state.friendCollectionTab) ? state.friendCollectionTab : 'ticket';
+    const metaMap = {
+      ticket: { title: '오리지날티켓', totalSlots: 150, perPage: 25, pages: 6, list: ticketList, prefix: '' },
+      comic: { title: '만화책 / 특전', totalSlots: 50, perPage: 25, pages: 2, list: comicList, prefix: 'C.' },
+      gamechip: { title: '게임칩', totalSlots: 25, perPage: 25, pages: 1, list: gamechipList, prefix: 'G.' }
+    };
+    const meta = metaMap[activeTab];
+    const padLen = meta.totalSlots >= 100 ? 3 : 2;
 
-    const slotsHtml = Array.from({ length: perPage }, (_, i) => {
-      const num = isHiddenPage ? (i + 1) : ((curPage - 1) * perPage + i + 1);
-      const codeLabel = isHiddenPage ? `H.${String(num).padStart(2, '0')}` : String(num).padStart(3, '0');
-      const ch = isHiddenPage ? hiddenList[num - 1] : officialList[num - 1];
-      if (ch && completedSet.has(ch.id)) {
-        const serial = ch.catalogNo || num;
+    const pagesHtml = Array.from({ length: meta.pages }, (_, pIdx) => {
+      const baseIdx = pIdx * meta.perPage;
+      const slotsHtml = Array.from({ length: meta.perPage }, (_, i) => {
+        const num = baseIdx + i + 1;
+        const codeLabel = `${meta.prefix}${String(num).padStart(padLen, '0')}`;
+        const ch = meta.list[num - 1];
+        if (ch && completedSet.has(ch.id)) {
+          const serial = ch.catalogNo || num;
+          return `
+            <button type="button" class="mini-ticket-slot collected"
+              data-friend-ticket-id="${escapeHtml(ch.id)}"
+              data-friend-ticket-serial="${serial}"
+              title="[${escapeHtml(ch.badge)}] ${escapeHtml(ch.title)}">
+              <img class="mini-ticket-full-img" data-mini-ticket-ch="${escapeHtml(ch.id)}" data-mini-ticket-serial="${serial}" alt="[${escapeHtml(ch.badge)}]" />
+            </button>
+          `;
+        }
         return `
-          <button type="button" class="mini-ticket-slot collected ${isHiddenPage ? 'hidden-ticket' : ''}"
-            data-friend-ticket-id="${escapeHtml(ch.id)}"
-            data-friend-ticket-serial="${serial}"
-            title="[${escapeHtml(ch.badge)}] ${escapeHtml(ch.title)}">
-            <img class="mini-ticket-full-img" data-mini-ticket-ch="${escapeHtml(ch.id)}" data-mini-ticket-serial="${serial}" alt="[${escapeHtml(ch.badge)}]" />
-          </button>
+          <div class="mini-ticket-slot empty" style="cursor:default;">
+            <span class="mini-ticket-num">${codeLabel}</span>
+            <span class="mini-ticket-perf"></span>
+          </div>
         `;
-      }
-      return `
-        <div class="mini-ticket-slot empty" style="cursor:default;">
-          <span class="mini-ticket-num">${codeLabel}</span>
-          <span class="mini-ticket-perf"></span>
-        </div>
-      `;
+      }).join('');
+      return `<div class="collection-page-grid tab-${activeTab}">${slotsHtml}</div>`;
     }).join('');
 
-    const pagerHtml = `
-      <div class="ticket-binder-pager">
-        ${Array.from({ length: 6 }, (_, idx) => {
-          const p = idx + 1;
-          return `<button type="button" class="binder-page-btn ${curPage === p ? 'active' : ''}" data-fb-page="${p}">${p}P</button>`;
-        }).join('')}
-        <button type="button" class="binder-page-btn hidden-tab ${isHiddenPage ? 'active' : ''}" data-fb-page="7">히든</button>
-      </div>
-    `;
-
-    document.getElementById('friendSubTitle').textContent = `🎟️ ${f.name}님의 티켓 수집함`;
+    document.getElementById('friendSubTitle').textContent = `🎟️ ${f.name}님의 수집함`;
     document.getElementById('friendSubBody').innerHTML = `
       <div class="trophy-header-bar" style="margin-bottom:0;">
-        <div class="trophy-header-left"><span>🎟️</span><span>공식 ${officialDone}/300 · 히든 ${hiddenDone}/50</span></div>
-        <span class="trophy-header-hint">티켓 터치 시 확대</span>
+        <div class="trophy-header-left"><span>🎟️</span><span>전체 ${totalDone}/225 · ${meta.title}</span></div>
+        <span class="trophy-header-hint">좌우 스와이프</span>
       </div>
-      ${pagerHtml}
       <div class="ticket-binder-sheet">
-        <div class="binder-sheet-meta">
-          <span class="binder-sheet-range">${isHiddenPage ? 'HIDDEN.01 ~ HIDDEN.50' : `NO. ${String((curPage - 1) * perPage + 1).padStart(3, '0')} ~ ${String(curPage * perPage).padStart(3, '0')}`}</span>
-        </div>
-        <div class="ticket-binder-grid">${slotsHtml}</div>
+        <div class="collection-swipe-pager">${pagesHtml}</div>
+      </div>
+      <div class="collection-bottom-tabs">
+        <button type="button" class="collection-tab-btn ${activeTab === 'ticket' ? 'active' : ''}" data-fb-tab="ticket">
+          <span>🎟️ 오리지날티켓</span>
+          <span class="collection-tab-sub">${ticketDone}/150</span>
+        </button>
+        <button type="button" class="collection-tab-btn ${activeTab === 'comic' ? 'active' : ''}" data-fb-tab="comic">
+          <span>📚 만화책 / 특전</span>
+          <span class="collection-tab-sub">${comicDone}/50</span>
+        </button>
+        <button type="button" class="collection-tab-btn ${activeTab === 'gamechip' ? 'active' : ''}" data-fb-tab="gamechip">
+          <span>🎮 게임칩</span>
+          <span class="collection-tab-sub">${gamechipDone}/25</span>
+        </button>
       </div>
     `;
     openModal('friendSubModal');
@@ -5816,9 +6137,9 @@ ${JSON.stringify(summaryRecords)}`;
       if (act.dataset.fpOpen === 'wishlist') openFriendWishlistSubModal();
     });
     document.getElementById('friendSubBody').addEventListener('click', e => {
-      const pg = e.target.closest('[data-fb-page]');
-      if (pg) {
-        state.friendBinderPage = Number(pg.dataset.fbPage) || 1;
+      const fbTab = e.target.closest('[data-fb-tab]');
+      if (fbTab) {
+        state.friendCollectionTab = fbTab.dataset.fbTab;
         openFriendTicketsSubModal();
         return;
       }
@@ -6172,7 +6493,13 @@ ${JSON.stringify(summaryRecords)}`;
       const q = `${document.getElementById('fTitle').value.trim()} OST`;
       window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, '_blank', 'noopener');
     });
-    document.getElementById('saveRecordBtn').addEventListener('click', saveRecordFromForm);
+    document.getElementById('saveRecordBtn').addEventListener('click', () => saveRecordFromForm(false));
+    document.getElementById('dupConfirmProceedBtn')?.addEventListener('click', () => {
+      const pending = state.pendingDupRecord;
+      state.pendingDupRecord = null;
+      closeModal('dupConfirmModal');
+      if (pending) commitSavedRecord_(pending, null);
+    });
 
     document.getElementById('filterModal').addEventListener('click', e => {
       const ym = e.target.closest('[data-year-mode]');
@@ -6355,15 +6682,31 @@ ${JSON.stringify(summaryRecords)}`;
       renderStats();
     });
     document.getElementById('statsContent').addEventListener('click', e => {
+      const infoBtn = e.target.closest('#monthlyScoreInfoBtn');
+      if (infoBtn) {
+        e.stopPropagation();
+        document.getElementById('monthlyScoreInfoPopover')?.classList.toggle('hidden');
+        return;
+      }
+      if (!e.target.closest('#monthlyScoreInfoPopover')) {
+        document.getElementById('monthlyScoreInfoPopover')?.classList.add('hidden');
+      }
       const periodPill = e.target.closest('[data-period]');
       if (periodPill) {
         state.statsPeriod = periodPill.dataset.period;
         renderStats();
         return;
       }
-      const pageBtn = e.target.closest('[data-trophy-page]');
-      if (pageBtn) {
-        state.trophyPage = Number(pageBtn.dataset.trophyPage) || 1;
+      const colTabBtn = e.target.closest('[data-collection-tab]');
+      if (colTabBtn) {
+        state.collectionTab = colTabBtn.dataset.collectionTab;
+        state.trophyPage = 1;
+        renderStats();
+        return;
+      }
+      const comicVerBtn = e.target.closest('[data-comic-ver]');
+      if (comicVerBtn) {
+        state.comicCertVariant = Number(comicVerBtn.dataset.comicVer) === 2 ? 2 : 1;
         renderStats();
         return;
       }
@@ -6470,6 +6813,13 @@ ${JSON.stringify(summaryRecords)}`;
         const v = Number(btn.dataset.ticketVariant) === 2 ? 2 : 1;
         if (state.currentCertVariant === v) return;
         if (state.ticketFlipped) setTicketFlipped(false);
+        if (state.currentCertChallenge.collectionTab === 'comic') {
+          state.comicCertVariant = v;
+        }
+        const flipScene = document.getElementById('ticketFlipScene');
+        if (flipScene) {
+          flipScene.classList.toggle('holo-v2', state.currentCertChallenge.collectionTab === 'comic' && v === 2);
+        }
         applyTicketVariantView(state.currentCertChallenge, state.currentCertSerial, v);
       });
     });
@@ -6566,12 +6916,12 @@ ${JSON.stringify(summaryRecords)}`;
       showToast(`⚖️ 점수 계산 비율(${my}:${ext1}:${ext2})이 적용되었습니다.`);
     });
     document.getElementById('resetScoreWeightsBtn').addEventListener('click', () => {
-      state.scoreWeights = { my: 50, ext1: 25, ext2: 25 };
+      state.scoreWeights = { my: 70, ext1: 15, ext2: 15 };
       saveScoreWeights();
       syncScoreWeightsUI();
       miniTicketThumbCache.clear();
       renderAll();
-      showToast('⚖️ 기본 비율(50:25:25)로 초기화되었습니다.');
+      showToast('⚖️ 기본 비율(70:15:15)로 초기화되었습니다.');
     });
     document.getElementById('saveProxyUrlBtn').addEventListener('click', () => {
       const val = document.getElementById('proxyUrlInput').value.trim();
@@ -6740,4 +7090,4 @@ ${JSON.stringify(summaryRecords)}`;
   if (document.readyState !== 'loading') bootApp();
 })();
 // cache-sync v8
-// build-v54
+// build-v55
